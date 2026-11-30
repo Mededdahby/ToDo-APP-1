@@ -325,6 +325,7 @@ struct TodoApp {
     new_attach_sources: Vec<PathBuf>, // files picked for the new task, not yet stored
     date_error: bool,               // the due-date text was not a valid date
     reminder_error: bool,           // the reminder text was not a valid date+time
+    name_error: bool,               // Add was pressed with no task name typed
 
     // --- list controls ---
     filter: Filter,
@@ -388,6 +389,7 @@ impl TodoApp {
             new_attach_sources: Vec::new(),
             date_error: false,
             reminder_error: false,
+            name_error: false,
             filter: Filter::All,
             search: String::new(),
             category_filter: "All".to_string(),
@@ -466,6 +468,7 @@ impl TodoApp {
     fn add_task(&mut self) {
         let title = self.input.trim().to_string();
         if title.is_empty() {
+            self.name_error = true;
             return;
         }
         let due = match parse_due_date(&self.new_due) {
@@ -482,6 +485,7 @@ impl TodoApp {
                 return;
             }
         };
+        self.name_error = false;
         self.date_error = false;
         self.reminder_error = false;
         let mut task = Task::new(
@@ -868,25 +872,33 @@ impl TodoApp {
             .corner_radius(egui::CornerRadius::same(8))
             .inner_margin(egui::Margin::same(10))
             .show(ui, |ui| {
-                // Row 1: name, with Attach and Add at the right. The
-                // buttons are laid out first, from the right edge, so
-                // the name field can never push them off the window.
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon_label_button(ui, Icon::Plus, "Add", false) {
-                            self.add_task();
+                // Row 1: name, with Attach and Add task at the right.
+                // The WHOLE row is right-to-left: the buttons are
+                // added first so they land on the right, then the
+                // name field takes the remaining space to the left.
+                // (A right-to-left layout nested inside a horizontal
+                // row eats the whole row and leaves the field with
+                // zero width — that was the bug: no name field, and
+                // Add silently did nothing.)
+                ui.label("Task name:");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icon_label_button(ui, Icon::Plus, "Add task", false) {
+                        self.add_task();
+                    }
+                    if icon_label_button(ui, Icon::Paperclip, "Attach", false) {
+                        if let Some(path) = rfd::FileDialog::new().pick_file() {
+                            self.new_attach_sources.push(path);
                         }
-                        if icon_label_button(ui, Icon::Paperclip, "Attach", false) {
-                            if let Some(path) = rfd::FileDialog::new().pick_file() {
-                                self.new_attach_sources.push(path);
-                            }
-                        }
-                    });
+                    }
                     let response = ui.add(
                         egui::TextEdit::singleline(&mut self.input)
                             .hint_text("New task...")
                             .desired_width(f32::INFINITY),
                     );
+                    // Typing a name clears the "name first" message.
+                    if response.changed() {
+                        self.name_error = false;
+                    }
                     // Enter adds the task, like the Add button does.
                     if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         self.add_task();
@@ -895,6 +907,7 @@ impl TodoApp {
 
                 // Row 2: description, two lines, optional.
                 ui.add_space(4.0);
+                ui.label("Description:");
                 ui.add(
                     egui::TextEdit::multiline(&mut self.new_description)
                         .hint_text("Description (optional)...")
@@ -1008,6 +1021,12 @@ impl TodoApp {
                     });
                 }
 
+                if self.name_error {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(220, 70, 70),
+                        "Type a task name first.",
+                    );
+                }
                 if self.date_error {
                     ui.colored_label(
                         egui::Color32::from_rgb(220, 70, 70),
@@ -1281,9 +1300,12 @@ impl TodoApp {
         let done_count = self.tasks.len() - remaining;
         let any_done = done_count > 0;
 
-        // The Clear button is laid out first, from the right edge,
-        // so it can never be pushed off the window.
+        // The counter on the left, Clear on the right. The
+        // right-to-left layout goes LAST: anything after a nested
+        // right-to-left layout gets zero width, so the counter
+        // must come first (it was invisible before this fix).
         ui.horizontal(|ui| {
+            ui.label(format!("{remaining} remaining · {done_count} done"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // The button is greyed out when there is nothing to clear.
                 if ui
@@ -1296,7 +1318,6 @@ impl TodoApp {
                     self.save_tasks();
                 }
             });
-            ui.label(format!("{remaining} remaining · {done_count} done"));
         });
     }
 }
@@ -1321,21 +1342,24 @@ impl TodoApp {
         drag_started: &mut Option<usize>,
         drag_stopped: &mut Option<usize>,
     ) {
-        // Row 1: actions, grip, checkbox, dot, title.
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(ui, Icon::Trash, "Delete this task").clicked() {
-                    if self.settings.confirm_delete {
-                        self.pending_delete =
-                            Some((index, self.tasks[index].title.clone()));
-                    } else {
-                        *to_delete = Some(index);
-                    }
+        // Row 1: actions, grip, checkbox, dot, title. The WHOLE
+        // row is right-to-left: the Edit/Delete icons are added
+        // first so they land on the right, then grip, checkbox
+        // and dot, then the title takes the remaining space.
+        // (The old nested right-to-left layout ate the whole row
+        // and left the title with zero width.)
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if icon_button(ui, Icon::Trash, "Delete this task").clicked() {
+                if self.settings.confirm_delete {
+                    self.pending_delete =
+                        Some((index, self.tasks[index].title.clone()));
+                } else {
+                    *to_delete = Some(index);
                 }
-                if icon_button(ui, Icon::Pencil, "Edit this task").clicked() {
-                    *edit_start = Some(index);
-                }
-            });
+            }
+            if icon_button(ui, Icon::Pencil, "Edit this task").clicked() {
+                *edit_start = Some(index);
+            }
 
             // The drag grip: three short lines drawn with the painter.
             // Dragging it reorders the task (see the drop handling).
@@ -1380,16 +1404,17 @@ impl TodoApp {
                 self.tasks[index].priority.color(),
             );
 
-            // Done tasks are shown dimmed and crossed out.
-            if self.tasks[index].done {
-                ui.label(
-                    egui::RichText::new(&self.tasks[index].title)
-                        .strikethrough()
-                        .weak(),
-                );
+            // Done tasks are shown dimmed and crossed out. The
+            // title wraps in the space that is left, so a long
+            // title never pushes the icons off the card.
+            let title = if self.tasks[index].done {
+                egui::RichText::new(&self.tasks[index].title)
+                    .strikethrough()
+                    .weak()
             } else {
-                ui.label(&self.tasks[index].title);
-            }
+                egui::RichText::new(&self.tasks[index].title)
+            };
+            ui.add(egui::Label::new(title).wrap());
         });
 
         // Description preview: the first lines, with a "more" button
@@ -1547,16 +1572,19 @@ impl TodoApp {
         edit_attach_source_to_remove: &mut Option<usize>,
     ) {
         // Row 1: Save / Cancel at the right, then the priority dot
-        // and the title field.
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Cancel").clicked() {
-                    *edit_cancel = true;
-                }
-                if ui.small_button("Save").clicked() {
-                    *edit_save = true;
-                }
-            });
+        // and the title field. The WHOLE row is right-to-left:
+        // the buttons are added first so they land on the right,
+        // then the title field takes the remaining space.
+        // (The old nested right-to-left layout ate the whole row
+        // and left the title field with zero width.)
+        ui.label("Task name:");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.small_button("Cancel").clicked() {
+                *edit_cancel = true;
+            }
+            if ui.small_button("Save").clicked() {
+                *edit_save = true;
+            }
 
             let (dot_rect, _) =
                 ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
@@ -1582,6 +1610,7 @@ impl TodoApp {
 
         // Description.
         ui.add_space(4.0);
+        ui.label("Description:");
         ui.add(
             egui::TextEdit::multiline(&mut self.edit.as_mut().unwrap().description)
                 .hint_text("Description...")
@@ -1796,12 +1825,15 @@ impl TodoApp {
         }
         let sub_count = self.edit.as_ref().unwrap().subtasks.len();
         for sub_index in 0..sub_count {
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("×").clicked() {
-                        *edit_subtask_to_delete = Some(sub_index);
-                    }
-                });
+            // Whole row is right-to-left: the "×" is added first
+            // so it lands on the right, then the checkbox and the
+            // title take the remaining space. (The old nested
+            // right-to-left layout ate the whole row and left the
+            // checkbox and title with zero width.)
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("×").clicked() {
+                    *edit_subtask_to_delete = Some(sub_index);
+                }
                 if ui
                     .checkbox(
                         &mut self.edit.as_mut().unwrap().subtasks[sub_index].done,
@@ -1820,23 +1852,23 @@ impl TodoApp {
                     .title
                     .clone();
                 let done = self.edit.as_ref().unwrap().subtasks[sub_index].done;
-                if done {
-                    ui.label(egui::RichText::new(title).strikethrough().weak());
+                let text = if done {
+                    egui::RichText::new(title).strikethrough().weak()
                 } else {
-                    ui.label(title);
-                }
+                    egui::RichText::new(title)
+                };
+                ui.add(egui::Label::new(text).wrap());
             });
         }
-        // The Add button is laid out first, from the right edge: the
-        // text field asks for all the remaining width and would
-        // otherwise push the button off the card.
-        ui.horizontal(|ui| {
+        // The Add button is added first, in a right-to-left row,
+        // so it lands on the right and the text field takes the
+        // remaining space. (The old nested right-to-left layout
+        // ate the whole row and left the field with zero width.)
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let mut add_clicked = false;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Add").clicked() {
-                    add_clicked = true;
-                }
-            });
+            if ui.small_button("Add").clicked() {
+                add_clicked = true;
+            }
             let response = ui.add(
                 egui::TextEdit::singleline(&mut self.edit.as_mut().unwrap().subtask_input)
                     .hint_text("Add a sub-task...")
@@ -2100,33 +2132,40 @@ impl eframe::App for TodoApp {
             self.category_filter = "All".to_string();
         }
 
-        // ---------- Top bar: title on the left, date on the right ----------
-        ui.horizontal(|ui| {
-            ui.heading("To Do");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(egui::RichText::new(today.format("%A, %d %B %Y").to_string()).weak());
+        // A clear outer margin around the whole page, on top of
+        // the central panel's own padding, so no text or control
+        // ever touches the window edge.
+        egui::Frame::default()
+            .inner_margin(egui::Margin::symmetric(8, 6))
+            .show(ui, |ui| {
+                // ---------- Top bar: title on the left, date on the right ----------
+                ui.horizontal(|ui| {
+                    ui.heading("To Do");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new(today.format("%A, %d %B %Y").to_string()).weak());
+                    });
+                });
+                ui.add_space(4.0);
+
+                // ---------- Page tabs: Tasks / Settings ----------
+                ui.horizontal(|ui| {
+                    if icon_label_button(ui, Icon::List, "Tasks", self.page == Page::Tasks) {
+                        self.page = Page::Tasks;
+                    }
+                    if icon_label_button(ui, Icon::Gear, "Settings", self.page == Page::Settings) {
+                        self.page = Page::Settings;
+                    }
+                });
+                ui.add_space(4.0);
+                ui.separator();
+                ui.add_space(6.0);
+
+                // ---------- The page ----------
+                match self.page {
+                    Page::Tasks => self.show_tasks_page(ui, today),
+                    Page::Settings => self.show_settings_page(ui),
+                }
             });
-        });
-        ui.add_space(4.0);
-
-        // ---------- Page tabs: Tasks / Settings ----------
-        ui.horizontal(|ui| {
-            if icon_label_button(ui, Icon::List, "Tasks", self.page == Page::Tasks) {
-                self.page = Page::Tasks;
-            }
-            if icon_label_button(ui, Icon::Gear, "Settings", self.page == Page::Settings) {
-                self.page = Page::Settings;
-            }
-        });
-        ui.add_space(4.0);
-        ui.separator();
-        ui.add_space(6.0);
-
-        // ---------- The page ----------
-        match self.page {
-            Page::Tasks => self.show_tasks_page(ui, today),
-            Page::Settings => self.show_settings_page(ui),
-        }
 
         // ---------- Dialogs: delete confirmation, clear-all ----------
         self.show_delete_confirm_window(ui.ctx());
