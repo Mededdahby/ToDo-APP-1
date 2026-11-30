@@ -185,6 +185,92 @@ impl SubTask {
     }
 }
 
+// A file attached to a task: a photo, a document, anything the user
+// picked. The file itself is copied into the attachments folder, so
+// the task still opens it even if the original file is moved or
+// deleted.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Attachment {
+    // The file name inside the attachments folder.
+    pub stored_name: String,
+    // The file name the user picked (shown in the app).
+    pub original_name: String,
+}
+
+impl Attachment {
+    pub fn new(stored_name: String, original_name: String) -> Self {
+        Self {
+            stored_name,
+            original_name,
+        }
+    }
+
+    // Is this an image? Only images get a thumbnail; other files are
+    // shown by name. Decided by the file extension.
+    pub fn is_image(&self) -> bool {
+        let name = self.original_name.to_lowercase();
+        name.ends_with(".png")
+            || name.ends_with(".jpg")
+            || name.ends_with(".jpeg")
+            || name.ends_with(".gif")
+            || name.ends_with(".webp")
+            || name.ends_with(".bmp")
+    }
+
+    // The full path of the stored copy, if the data folder is known.
+    pub fn stored_path(&self) -> Option<PathBuf> {
+        attachments_dir().map(|dir| dir.join(&self.stored_name))
+    }
+}
+
+// Where attachments live: <data dir>/todo-app/attachments/
+// (on Linux that is ~/.local/share/todo-app/attachments/).
+pub fn attachments_dir() -> Option<PathBuf> {
+    dirs::data_dir().map(|dir| dir.join("todo-app").join("attachments"))
+}
+
+// Copy a picked file into the attachments folder and return the
+// Attachment that describes it. The stored name is made unique (a
+// timestamp is added) so two files with the same name do not
+// overwrite each other. Returns None when the file cannot be read
+// or the data folder is not known.
+pub fn store_attachment(source: &std::path::Path) -> Option<Attachment> {
+    let dir = attachments_dir()?;
+    store_attachment_in(source, &dir)
+}
+
+// The same, but with the folder given — used by the tests so they
+// can use a temporary folder instead of the real data folder.
+pub fn store_attachment_in(source: &std::path::Path, dir: &std::path::Path) -> Option<Attachment> {
+    let original = source.file_name()?.to_string_lossy().to_string();
+    let stem = source.file_stem()?.to_string_lossy().to_string();
+    let ext = source
+        .extension()
+        .map(|e| e.to_string_lossy().to_string());
+    let _ = fs::create_dir_all(dir);
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis();
+    // A counter covers the unlikely case of two files stored in the
+    // same millisecond with the same name.
+    let mut n = 0;
+    let stored = loop {
+        let candidate = match (&ext, n) {
+            (Some(e), 0) => format!("{stem}-{millis}.{e}"),
+            (Some(e), _) => format!("{stem}-{millis}-{n}.{e}"),
+            (None, 0) => format!("{stem}-{millis}"),
+            (None, _) => format!("{stem}-{millis}-{n}"),
+        };
+        if !dir.join(&candidate).exists() {
+            break candidate;
+        }
+        n += 1;
+    };
+    fs::copy(source, dir.join(&stored)).ok()?;
+    Some(Attachment::new(stored, original))
+}
+
 // The three built-in categories. The user can also type a custom one.
 pub const DEFAULT_CATEGORIES: [&str; 3] = ["Work", "Personal", "Other"];
 
@@ -198,8 +284,9 @@ fn default_category() -> String {
 //
 // The `#[serde(default)]` on the fields is what makes old files still
 // load: a v1 file only has `title` and `done`, a v2 file has no
-// reminder, recurrence or sub-tasks, so the missing fields are filled
-// in with their defaults instead of failing to load.
+// reminder, recurrence or sub-tasks, and a v3 file has no description
+// or attachments, so the missing fields are filled in with their
+// defaults instead of failing to load.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
     pub title: String,
@@ -211,6 +298,13 @@ pub struct Task {
     pub priority: Priority,
     #[serde(default = "default_category")]
     pub category: String,
+    // A longer note about the task. Optional; empty means none.
+    #[serde(default)]
+    pub description: String,
+    // Files attached to the task (photos, documents). Stored as
+    // copies in the attachments folder.
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
     // When to remind the user, as a local date and time.
     // Reminders only fire while the app is open.
     #[serde(default)]
@@ -240,6 +334,8 @@ impl Task {
             due,
             priority,
             category,
+            description: String::new(),
+            attachments: Vec::new(),
             reminder,
             reminder_fired: false,
             recurrence,
@@ -282,6 +378,12 @@ impl Task {
             due: Some(next_due),
             priority: self.priority,
             category: self.category.clone(),
+            description: self.description.clone(),
+            // The next occurrence refers to the same stored files:
+            // the copies in the attachments folder are shared, and
+            // removing an attachment from one task never deletes the
+            // file itself.
+            attachments: self.attachments.clone(),
             reminder: next_reminder,
             reminder_fired: false,
             recurrence: self.recurrence,
@@ -424,6 +526,8 @@ mod tests {
         assert_eq!(tasks[0].due, None);
         assert_eq!(tasks[0].priority, Priority::Medium);
         assert_eq!(tasks[0].category, "Other");
+        assert_eq!(tasks[0].description, "");
+        assert!(tasks[0].attachments.is_empty());
         assert_eq!(tasks[0].reminder, None);
         assert!(!tasks[0].reminder_fired);
         assert_eq!(tasks[0].recurrence, Recurrence::None);
@@ -441,9 +545,74 @@ mod tests {
         assert_eq!(tasks[0].due, Some(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()));
         assert_eq!(tasks[0].priority, Priority::High);
         assert_eq!(tasks[0].category, "Personal");
+        assert_eq!(tasks[0].description, "");
+        assert!(tasks[0].attachments.is_empty());
         assert_eq!(tasks[0].reminder, None);
         assert_eq!(tasks[0].recurrence, Recurrence::None);
         assert!(tasks[0].subtasks.is_empty());
+    }
+
+    // A file saved by v3 has a description and attachments. One
+    // saved by v1/v2 has neither — those get their defaults, and a
+    // description round-trips when it is there.
+    #[test]
+    fn description_and_attachment_defaults() {
+        let json = r#"[{"title": "Old task", "done": false}]"#;
+        let tasks: Vec<Task> = serde_json::from_str(json).unwrap();
+        assert_eq!(tasks[0].description, "");
+        assert!(tasks[0].attachments.is_empty());
+
+        let json = r#"[{"title": "New task", "done": false, "description": "Bring the charger", "attachments": [{"stored_name": "photo-123.jpg", "original_name": "photo.jpg"}]}]"#;
+        let tasks: Vec<Task> = serde_json::from_str(json).unwrap();
+        assert_eq!(tasks[0].description, "Bring the charger");
+        assert_eq!(tasks[0].attachments.len(), 1);
+        assert_eq!(tasks[0].attachments[0].original_name, "photo.jpg");
+        assert_eq!(tasks[0].attachments[0].stored_name, "photo-123.jpg");
+        // The round trip keeps both fields.
+        let back: Vec<Task> =
+            serde_json::from_str(&serde_json::to_string(&tasks).unwrap()).unwrap();
+        assert_eq!(back[0].description, "Bring the charger");
+        assert_eq!(back[0].attachments.len(), 1);
+    }
+
+    #[test]
+    fn attachment_is_image() {
+        let image = Attachment::new("a-1.jpg".to_string(), "Photo.JPG".to_string());
+        assert!(image.is_image());
+        let png = Attachment::new("b-2.png".to_string(), "scan.png".to_string());
+        assert!(png.is_image());
+        let doc = Attachment::new("c-3.pdf".to_string(), "notes.pdf".to_string());
+        assert!(!doc.is_image());
+        let plain = Attachment::new("d-4".to_string(), "README".to_string());
+        assert!(!plain.is_image());
+    }
+
+    #[test]
+    fn store_attachment_copies_the_file() {
+        // A temporary folder stands in for the real attachments folder.
+        let dir = std::env::temp_dir().join("todo-app-test-attachments");
+        let _ = std::fs::remove_dir_all(&dir);
+        let source = dir.join("source.txt");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&source, "hello").unwrap();
+
+        let stored = store_attachment_in(&source, &dir).unwrap();
+        assert_eq!(stored.original_name, "source.txt");
+        // The copy is in the folder, under a different (unique) name.
+        assert_ne!(stored.stored_name, "source.txt");
+        assert_eq!(
+            std::fs::read_to_string(dir.join(&stored.stored_name)).unwrap(),
+            "hello"
+        );
+        // Storing the same file again gives another, different name —
+        // the first copy is not overwritten.
+        let stored_again = store_attachment_in(&source, &dir).unwrap();
+        assert_ne!(stored.stored_name, stored_again.stored_name);
+        assert_eq!(
+            std::fs::read_to_string(dir.join(&stored_again.stored_name)).unwrap(),
+            "hello"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -532,10 +701,18 @@ mod tests {
         task.subtasks.push(SubTask::new("Balcony".to_string()));
         task.subtasks[0].done = true;
         task.done = true;
+        task.description = "Use the green can".to_string();
+        task.attachments
+            .push(Attachment::new("can-1.jpg".to_string(), "can.jpg".to_string()));
 
         let next = task.next_occurrence(today).unwrap();
         assert!(!next.done);
         assert_eq!(next.title, "Water the plants");
+        // The description and the attachments carry over to the next
+        // occurrence (the stored files are shared).
+        assert_eq!(next.description, "Use the green can");
+        assert_eq!(next.attachments.len(), 1);
+        assert_eq!(next.attachments[0].original_name, "can.jpg");
         assert_eq!(
             next.due,
             Some(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap())

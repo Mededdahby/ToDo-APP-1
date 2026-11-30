@@ -1,22 +1,28 @@
 // A desktop to-do app in Rust, built with egui (via eframe).
 //
-// v3 adds: reminders (desktop notifications), recurring tasks,
-// drag-to-reorder (Manual sort mode), and sub-tasks.
+// The app is organised in two pages, switched with tabs at the top:
+// - Tasks: the list, with a simple add form (name, description,
+//   attach a file) and a filter bar. Everything else about a task
+//   (due date, priority, category, reminder, repeat, sub-tasks,
+//   attachments) is set in the Edit form on the task's card.
+// - Settings: theme and defaults, data (export / clear all), and
+//   About, all in one place.
 //
 // The code is split in two files:
-// - `task.rs` — the data model (Task, Priority, Recurrence, SubTask)
-//   and loading/saving.
+// - `task.rs` — the data model (Task, Priority, Recurrence, SubTask,
+//   Attachment, Settings) and loading/saving.
 // - `main.rs` — this file: the app state and the window itself.
 
 mod task;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use task::{
-    export_tasks, load_settings, load_tasks, now, parse_due_date, parse_reminder, save_settings,
-    save_tasks, tasks_path, today, Priority, Recurrence, Settings, SortMode, SubTask, Task,
-    ThemeChoice, DEFAULT_CATEGORIES,
+    attachments_dir, export_tasks, load_settings, load_tasks, now, parse_due_date,
+    parse_reminder, save_settings, save_tasks, store_attachment, tasks_path, today, Attachment,
+    Priority, Recurrence, Settings, SortMode, SubTask, Task, ThemeChoice, DEFAULT_CATEGORIES,
 };
 
 // Which tasks the list shows.
@@ -28,27 +34,297 @@ enum Filter {
     Done,
 }
 
-// SortMode lives in `task.rs` now: it is part of the settings, so the
+// Which page the app is showing. The tabs at the top switch between
+// them; there is no separate Settings or About button any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Page {
+    #[default]
+    Tasks,
+    Settings,
+}
+
+// SortMode lives in `task.rs`: it is part of the settings, so the
 // model owns it.
 
 // How often the app checks for due reminders.
 const REMINDER_CHECK_EVERY: Duration = Duration::from_secs(30);
 
+// The small monochrome icons used on buttons and tabs. They are drawn
+// with the painter (a few line segments each), so they always render
+// the same — egui's bundled font does not cover the Unicode symbols
+// for these (gear, pencil, bin, paperclip), so text glyphs would show
+// up as empty boxes instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Icon {
+    Plus,
+    Pencil,
+    Trash,
+    Gear,
+    List,
+    Paperclip,
+}
+
+// Draw one icon, centred in `rect`, in `color`. Keep the shapes
+// simple: at 14–16 px, a few strokes read better than detail.
+fn draw_icon(painter: &egui::Painter, rect: egui::Rect, icon: Icon, color: egui::Color32) {
+    let c = rect.center();
+    let w = rect.width();
+    let h = rect.height();
+    match icon {
+        Icon::Plus => {
+            painter.line_segment(
+                [egui::pos2(rect.left(), c.y), egui::pos2(rect.right(), c.y)],
+                egui::Stroke::new(2.0, color),
+            );
+            painter.line_segment(
+                [egui::pos2(c.x, rect.top()), egui::pos2(c.x, rect.bottom())],
+                egui::Stroke::new(2.0, color),
+            );
+        }
+        Icon::Pencil => {
+            // A diagonal pencil: a thick stroke with a point at the
+            // bottom-left end and a short eraser line at the top.
+            let tip = egui::pos2(rect.left() + w * 0.15, rect.bottom() - h * 0.15);
+            let top = egui::pos2(rect.right() - w * 0.15, rect.top() + h * 0.15);
+            painter.line_segment([tip, top], egui::Stroke::new(2.2, color));
+            painter.circle_filled(tip, 1.6, color);
+            painter.line_segment(
+                [
+                    egui::pos2(top.x - 3.0, top.y - 1.0),
+                    egui::pos2(top.x + 1.0, top.y + 3.0),
+                ],
+                egui::Stroke::new(2.0, color),
+            );
+        }
+        Icon::Trash => {
+            // The lid, with a small handle on top.
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left() + 1.0, rect.top() + 3.5),
+                    egui::pos2(rect.right() - 1.0, rect.top() + 3.5),
+                ],
+                egui::Stroke::new(1.8, color),
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(c.x - 2.0, rect.top() + 1.0),
+                    egui::pos2(c.x + 2.0, rect.top() + 1.0),
+                ],
+                egui::Stroke::new(1.8, color),
+            );
+            // The bucket: a slightly tapered outline with two slats.
+            let tl = egui::pos2(rect.left() + 2.5, rect.top() + 5.0);
+            let tr = egui::pos2(rect.right() - 2.5, rect.top() + 5.0);
+            let br = egui::pos2(rect.right() - 4.0, rect.bottom() - 1.0);
+            let bl = egui::pos2(rect.left() + 4.0, rect.bottom() - 1.0);
+            painter.line_segment([tl, bl], egui::Stroke::new(1.6, color));
+            painter.line_segment([bl, br], egui::Stroke::new(1.6, color));
+            painter.line_segment([br, tr], egui::Stroke::new(1.6, color));
+            painter.line_segment(
+                [
+                    egui::pos2(c.x - 1.5, rect.top() + 6.0),
+                    egui::pos2(c.x - 1.5, rect.bottom() - 2.0),
+                ],
+                egui::Stroke::new(1.2, color),
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(c.x + 1.5, rect.top() + 6.0),
+                    egui::pos2(c.x + 1.5, rect.bottom() - 2.0),
+                ],
+                egui::Stroke::new(1.2, color),
+            );
+        }
+        Icon::Gear => {
+            // A toothed wheel: a circle with eight short radial teeth.
+            painter.circle_stroke(c, w * 0.22, egui::Stroke::new(1.8, color));
+            for i in 0..8 {
+                let a = (i as f32) * std::f32::consts::FRAC_PI_4;
+                let inner = egui::pos2(c.x + a.cos() * w * 0.28, c.y + a.sin() * w * 0.28);
+                let outer = egui::pos2(c.x + a.cos() * w * 0.46, c.y + a.sin() * w * 0.46);
+                painter.line_segment([inner, outer], egui::Stroke::new(1.8, color));
+            }
+        }
+        Icon::List => {
+            // Three lines: the Tasks tab.
+            for i in 0..3 {
+                let y = rect.top() + h * (0.25 + 0.25 * i as f32);
+                painter.line_segment(
+                    [
+                        egui::pos2(rect.left() + 1.0, y),
+                        egui::pos2(rect.right() - 1.0, y),
+                    ],
+                    egui::Stroke::new(1.8, color),
+                );
+            }
+        }
+        Icon::Paperclip => {
+            // A paperclip: a tall loop, open at the top, with the
+            // inner wire.
+            let left = rect.left() + w * 0.28;
+            let right = rect.right() - w * 0.28;
+            let top = rect.top() + 1.0;
+            let bottom = rect.bottom() - 1.0;
+            painter.line_segment(
+                [egui::pos2(left, top + 2.0), egui::pos2(left, bottom)],
+                egui::Stroke::new(1.6, color),
+            );
+            painter.line_segment(
+                [egui::pos2(left, bottom), egui::pos2(right, bottom)],
+                egui::Stroke::new(1.6, color),
+            );
+            painter.line_segment(
+                [egui::pos2(right, bottom), egui::pos2(right, top + 5.0)],
+                egui::Stroke::new(1.6, color),
+            );
+            painter.line_segment(
+                [egui::pos2(c.x, top + 5.0), egui::pos2(c.x, bottom - 3.0)],
+                egui::Stroke::new(1.4, color),
+            );
+        }
+    }
+}
+
+// A small button that is just an icon (used for Edit and Delete on a
+// card). Returns the response, so `.clicked()` works on it. The
+// tooltip says what it does, since there is no text on it.
+fn icon_button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> egui::Response {
+    let size = egui::vec2(24.0, 24.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.visuals();
+        if response.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(6),
+                visuals.widgets.hovered.bg_fill,
+            );
+        }
+        let color = if response.hovered() {
+            visuals.text_color()
+        } else {
+            visuals.weak_text_color()
+        };
+        draw_icon(ui.painter(), rect.shrink(5.0), icon, color);
+    }
+    response
+        .on_hover_text(tooltip)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+// A button with an icon on the left and a text label (used for the
+// tabs, Add and Attach). `selected` gives it the pressed look, for
+// the active tab. Returns true when clicked.
+fn icon_label_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    text: &str,
+    selected: bool,
+) -> bool {
+    let galley = ui.painter().layout_no_wrap(
+        text.to_string(),
+        egui::FontId::default(),
+        ui.visuals().text_color(),
+    );
+    let text_size = galley.size();
+    let icon_size = 15.0;
+    let gap = 6.0;
+    let pad = egui::vec2(9.0, 5.0);
+    let size = egui::vec2(
+        icon_size + gap + text_size.x + pad.x * 2.0,
+        text_size.y.max(icon_size) + pad.y * 2.0,
+    );
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.visuals();
+        let (bg, stroke, color) = if selected {
+            (
+                visuals.widgets.active.bg_fill,
+                visuals.widgets.active.bg_stroke,
+                visuals.strong_text_color(),
+            )
+        } else if response.hovered() {
+            (
+                visuals.widgets.hovered.bg_fill,
+                visuals.widgets.hovered.bg_stroke,
+                visuals.text_color(),
+            )
+        } else {
+            (
+                visuals.widgets.inactive.bg_fill,
+                visuals.widgets.inactive.bg_stroke,
+                visuals.text_color(),
+            )
+        };
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(6), bg);
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(6),
+            stroke,
+            egui::StrokeKind::Middle,
+        );
+        let icon_rect = egui::Rect::from_min_size(
+            rect.min + egui::vec2(pad.x, (rect.height() - icon_size) / 2.0),
+            egui::vec2(icon_size, icon_size),
+        );
+        draw_icon(ui.painter(), icon_rect, icon, color);
+        let text_pos = rect.min
+            + egui::vec2(pad.x + icon_size + gap, (rect.height() - text_size.y) / 2.0);
+        ui.painter().galley(text_pos, galley, color);
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+// The task being edited, as a working copy. Everything in the Edit
+// form edits this copy; Save writes it back to the task, Cancel
+// throws it away. That way a half-edited task never leaks into the
+// saved list.
+struct EditState {
+    index: usize,
+    title: String,
+    description: String,
+    due: String, // "YYYY-MM-DD" or empty
+    priority: Priority,
+    category: String, // "Work", "Personal", "Other" or "Custom..."
+    custom_category: String,
+    reminder: String, // "YYYY-MM-DD HH:MM" or empty
+    recurrence: Recurrence,
+    subtasks: Vec<SubTask>,
+    subtask_input: String,
+    attachments: Vec<Attachment>, // stored attachments (working copy)
+    attach_sources: Vec<PathBuf>, // newly picked files, not yet stored
+    date_error: bool,
+    reminder_error: bool,
+}
+
+// Open a file with the system default app (the photo viewer for a
+// picture, the document app for a PDF, ...). Failures are ignored:
+// the worst case is that nothing happens when clicked.
+fn open_file(path: &std::path::Path) {
+    let _ = open::that(path);
+}
+
 // The whole application state.
 struct TodoApp {
     tasks: Vec<Task>,
     settings: Settings,
+    page: Page,
 
     // --- the "new task" form ---
-    input: String,              // title being typed
-    new_due: String,            // due date being typed ("YYYY-MM-DD" or empty)
-    new_priority: Priority,     // priority picked for the new task
-    new_category: String,       // "Work", "Personal", "Other" or "Custom..."
-    custom_category: String,    // typed when "Custom..." is picked
-    new_reminder: String,       // reminder being typed ("YYYY-MM-DD HH:MM" or empty)
-    new_recurrence: Recurrence, // recurrence picked for the new task
-    date_error: bool,           // the due-date text was not a valid date
-    reminder_error: bool,       // the reminder text was not a valid date+time
+    input: String,                  // title being typed
+    new_description: String,        // description being typed (optional)
+    new_due: String,                // due date being typed ("YYYY-MM-DD" or empty)
+    new_priority: Priority,         // priority picked for the new task
+    new_category: String,           // "Work", "Personal", "Other" or "Custom..."
+    custom_category: String,        // typed when "Custom..." is picked
+    new_reminder: String,           // reminder being typed ("YYYY-MM-DD HH:MM" or empty)
+    new_recurrence: Recurrence,     // recurrence picked for the new task
+    new_attach_sources: Vec<PathBuf>, // files picked for the new task, not yet stored
+    date_error: bool,               // the due-date text was not a valid date
+    reminder_error: bool,           // the reminder text was not a valid date+time
 
     // --- list controls ---
     filter: Filter,
@@ -56,23 +332,21 @@ struct TodoApp {
     category_filter: String, // "All" or one category
     sort: SortMode,
 
-    // --- editing: which task (by index) is being edited ---
-    editing: Option<usize>,
-    edit_text: String,
+    // --- editing ---
+    edit: Option<EditState>,
+    // Tasks whose description is shown in full (the preview is cut
+    // short otherwise). Cleared whenever tasks move around, so an
+    // index never ends up pointing at the wrong task.
+    expanded_desc: HashSet<usize>,
 
-    // --- per-task text fields, keyed by task index ---
-    // (Cleared whenever tasks are added, deleted or reordered, so a
-    // stored text never ends up attached to the wrong task.)
-    remind_inputs: HashMap<usize, String>,
-    remind_error_task: Option<usize>, // the task whose reminder text is invalid
-    subtask_inputs: HashMap<usize, String>,
+    // --- thumbnails: decoded images, cached by file path ---
+    thumb_cache: HashMap<String, egui::TextureHandle>,
+    // Paths that failed to decode, so they are not retried every frame.
+    thumb_failed: HashSet<String>,
 
     // --- drag-to-reorder ---
     dragging: Option<usize>, // the task (by index) currently being dragged
 
-    // --- settings / about dialogs ---
-    settings_open: bool,
-    about_open: bool,
     // --- delete confirmation ---
     // (index, title): the title is kept so a stale index — the list
     // changed while the dialog was open — is caught, not deleted.
@@ -102,27 +376,27 @@ impl TodoApp {
         Self {
             tasks: load_tasks(),
             settings,
+            page: Page::Tasks,
             input: String::new(),
+            new_description: String::new(),
             new_due: String::new(),
             new_priority,
             new_category,
             custom_category: String::new(),
             new_reminder: String::new(),
             new_recurrence: Recurrence::None,
+            new_attach_sources: Vec::new(),
             date_error: false,
             reminder_error: false,
             filter: Filter::All,
             search: String::new(),
             category_filter: "All".to_string(),
             sort,
-            editing: None,
-            edit_text: String::new(),
-            remind_inputs: HashMap::new(),
-            remind_error_task: None,
-            subtask_inputs: HashMap::new(),
+            edit: None,
+            expanded_desc: HashSet::new(),
+            thumb_cache: HashMap::new(),
+            thumb_failed: HashSet::new(),
             dragging: None,
-            settings_open: false,
-            about_open: false,
             pending_delete: None,
             clear_all_confirm: false,
             export_message: None,
@@ -138,12 +412,10 @@ impl TodoApp {
         save_settings(&self.settings);
     }
 
-    // Drop the per-task text fields. Called after any change that
-    // moves tasks around, so no stored text points at the wrong task.
-    fn clear_per_task_inputs(&mut self) {
-        self.remind_inputs.clear();
-        self.remind_error_task = None;
-        self.subtask_inputs.clear();
+    // Drop the transient per-task state. Called after any change that
+    // moves tasks around, so no stored index points at the wrong task.
+    fn clear_transient(&mut self) {
+        self.expanded_desc.clear();
     }
 
     // The category the new task gets: the picked one, or the typed
@@ -168,9 +440,29 @@ impl TodoApp {
         }
     }
 
+    // The same, for the task being edited.
+    fn chosen_edit_category(edit: &EditState) -> String {
+        let picked = if edit.category == "Custom..." {
+            let custom = edit.custom_category.trim();
+            if custom.is_empty() {
+                "Other".to_string()
+            } else {
+                custom.to_string()
+            }
+        } else {
+            edit.category.clone()
+        };
+        if picked.trim().is_empty() {
+            "Other".to_string()
+        } else {
+            picked
+        }
+    }
+
     // Add the task from the form. Does nothing when the title is empty;
     // on a bad due date or reminder it just sets the matching error
-    // flag so the UI can show a hint.
+    // flag so the UI can show a hint. Files picked for the new task
+    // are copied into the attachments folder here.
     fn add_task(&mut self) {
         let title = self.input.trim().to_string();
         if title.is_empty() {
@@ -192,40 +484,119 @@ impl TodoApp {
         };
         self.date_error = false;
         self.reminder_error = false;
-        self.tasks.push(Task::new(
+        let mut task = Task::new(
             title,
             due,
             self.new_priority,
             self.chosen_category(),
             reminder,
             self.new_recurrence,
-        ));
-        // Clear the title, the date and the reminder; keep priority,
-        // category and recurrence so adding several similar tasks in
-        // a row is quick.
+        );
+        task.description = self.new_description.trim().to_string();
+        for source in &self.new_attach_sources {
+            if let Some(attachment) = store_attachment(source) {
+                task.attachments.push(attachment);
+            }
+        }
+        self.tasks.push(task);
+        // Clear the title, the description, the date, the reminder
+        // and the picked files; keep priority, category and
+        // recurrence so adding several similar tasks in a row is quick.
         self.input.clear();
+        self.new_description.clear();
         self.new_due.clear();
         self.new_reminder.clear();
-        self.clear_per_task_inputs();
+        self.new_attach_sources.clear();
+        self.clear_transient();
         self.save_tasks();
     }
 
-    // Finish editing a task: `save == true` stores the new title
-    // (unless it is empty, then editing just stays open),
-    // `save == false` (Cancel / Escape) throws the edit away.
+    // Open the Edit form for a task: copy everything into a working
+    // copy, so Cancel can throw it away untouched.
+    fn start_edit(&mut self, index: usize) {
+        let task = &self.tasks[index];
+        let (category, custom_category) =
+            if DEFAULT_CATEGORIES.contains(&task.category.as_str()) {
+                (task.category.clone(), String::new())
+            } else {
+                ("Custom...".to_string(), task.category.clone())
+            };
+        self.edit = Some(EditState {
+            index,
+            title: task.title.clone(),
+            description: task.description.clone(),
+            due: task.due.map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default(),
+            priority: task.priority,
+            category,
+            custom_category,
+            reminder: task
+                .reminder
+                .map(|r| r.format("%Y-%m-%d %H:%M").to_string())
+                .unwrap_or_default(),
+            recurrence: task.recurrence,
+            subtasks: task.subtasks.clone(),
+            subtask_input: String::new(),
+            attachments: task.attachments.clone(),
+            attach_sources: Vec::new(),
+            date_error: false,
+            reminder_error: false,
+        });
+    }
+
+    // Finish editing a task: `save == true` writes the working copy
+    // back (unless the title is empty or a date is invalid, then
+    // editing just stays open), `save == false` (Cancel / Escape)
+    // throws the copy away.
     fn finish_edit(&mut self, save: bool) {
-        if save {
-            let title = self.edit_text.trim().to_string();
-            if title.is_empty() {
-                return; // keep editing: a task needs a title
+        let Some(edit) = self.edit.take() else {
+            return;
+        };
+        if !save {
+            return;
+        }
+        let title = edit.title.trim().to_string();
+        if title.is_empty() {
+            self.edit = Some(edit); // keep editing: a task needs a title
+            return;
+        }
+        let due = match parse_due_date(&edit.due) {
+            Ok(due) => due,
+            Err(()) => {
+                let mut edit = edit;
+                edit.date_error = true;
+                self.edit = Some(edit);
+                return;
             }
-            if let Some(index) = self.editing {
-                self.tasks[index].title = title;
+        };
+        let reminder = match parse_reminder(&edit.reminder) {
+            Ok(reminder) => reminder,
+            Err(()) => {
+                let mut edit = edit;
+                edit.reminder_error = true;
+                self.edit = Some(edit);
+                return;
             }
-            self.editing = None;
+        };
+        if edit.index < self.tasks.len() {
+            let task = &mut self.tasks[edit.index];
+            task.title = title;
+            task.description = edit.description.trim().to_string();
+            task.due = due;
+            task.priority = edit.priority;
+            task.category = Self::chosen_edit_category(&edit);
+            task.reminder = reminder;
+            // A changed reminder fires again.
+            task.reminder_fired = false;
+            task.recurrence = edit.recurrence;
+            task.subtasks = edit.subtasks;
+            task.attachments = edit.attachments;
+            for source in &edit.attach_sources {
+                if let Some(attachment) = store_attachment(source) {
+                    task.attachments.push(attachment);
+                }
+            }
+            self.clear_transient();
             self.save_tasks();
-        } else {
-            self.editing = None;
         }
     }
 
@@ -271,7 +642,8 @@ impl TodoApp {
     }
 
     // The tasks to show, as indices into `self.tasks`, in display order:
-    // filtered by tab / search / category, then sorted.
+    // filtered by tab / search / category, then sorted. The search
+    // looks at the title and the description.
     //
     // We sort indices (not the tasks themselves) so that editing and
     // deleting by index always point at the right task — except in
@@ -288,7 +660,11 @@ impl TodoApp {
                 Filter::Active => !t.done,
                 Filter::Done => t.done,
             })
-            .filter(|(_, t)| search.is_empty() || t.title.to_lowercase().contains(&search))
+            .filter(|(_, t)| {
+                search.is_empty()
+                    || t.title.to_lowercase().contains(&search)
+                    || t.description.to_lowercase().contains(&search)
+            })
             .filter(|(_, t)| self.category_filter == "All" || t.category == self.category_filter)
             .map(|(i, _)| i)
             .collect();
@@ -355,8 +731,48 @@ impl TodoApp {
         // Dropping switches to Manual sort, so the new order sticks
         // instead of being re-sorted on the next frame.
         self.sort = SortMode::Manual;
-        self.clear_per_task_inputs();
+        // A drag moves tasks around, so an open Edit form or an
+        // expanded description could end up on the wrong task.
+        self.edit = None;
+        self.clear_transient();
         self.save_tasks();
+    }
+
+    // A small thumbnail for an image file, decoded and cached by path.
+    // Returns None when the file is not an image or cannot be decoded
+    // (the caller then shows the file name instead). Failures are
+    // remembered, so a bad file is not decoded again every frame.
+    fn thumbnail(
+        &mut self,
+        ctx: &egui::Context,
+        path: &std::path::Path,
+    ) -> Option<egui::TextureHandle> {
+        let key = path.to_string_lossy().to_string();
+        if let Some(handle) = self.thumb_cache.get(&key) {
+            return Some(handle.clone());
+        }
+        if self.thumb_failed.contains(&key) {
+            return None;
+        }
+        let handle = (|| {
+            let img = image::open(path).ok()?;
+            let thumb = img.thumbnail(96, 96);
+            let rgba = thumb.to_rgba8();
+            let (w, h) = (rgba.width(), rgba.height());
+            let color =
+                egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], rgba.as_raw());
+            Some(ctx.load_texture(&key, color, egui::TextureOptions::LINEAR))
+        })();
+        match handle {
+            Some(handle) => {
+                self.thumb_cache.insert(key, handle.clone());
+                Some(handle)
+            }
+            None => {
+                self.thumb_failed.insert(key);
+                None
+            }
+        }
     }
 
     // The "Delete this task?" confirmation window. The window itself
@@ -391,10 +807,10 @@ impl TodoApp {
             // was open.
             if index < self.tasks.len() && self.tasks[index].title == title {
                 self.tasks.remove(index);
-                if self.editing == Some(index) {
-                    self.editing = None;
+                if self.edit.as_ref().map(|e| e.index) == Some(index) {
+                    self.edit = None;
                 }
-                self.clear_per_task_inputs();
+                self.clear_transient();
                 self.save_tasks();
             }
             self.pending_delete = None;
@@ -430,390 +846,181 @@ impl TodoApp {
             });
         if confirmed {
             self.tasks.clear();
-            self.editing = None;
+            self.edit = None;
             self.pending_delete = None;
-            self.clear_per_task_inputs();
+            self.clear_transient();
             self.save_tasks();
         }
         if confirmed || cancelled || !open {
             self.clear_all_confirm = false;
         }
     }
-
-    // The Settings window. Changes save as soon as they are made, so
-    // there is no separate "Save" button to forget.
-    fn show_settings_window(&mut self, ctx: &egui::Context) {
-        if !self.settings_open {
-            return;
-        }
-        let mut open = true;
-        let mut changed = false;
-        egui::Window::new("Settings")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_width(430.0)
-            .show(ctx, |ui| {
-                ui.heading("Appearance");
-                ui.horizontal(|ui| {
-                    ui.label("Theme:");
-                    if ui
-                        .radio_value(
-                            &mut self.settings.theme,
-                            ThemeChoice::Light,
-                            ThemeChoice::Light.label(),
-                        )
-                        .changed()
-                    {
-                        changed = true;
-                    }
-                    if ui
-                        .radio_value(
-                            &mut self.settings.theme,
-                            ThemeChoice::Dark,
-                            ThemeChoice::Dark.label(),
-                        )
-                        .changed()
-                    {
-                        changed = true;
-                    }
-                    if ui
-                        .radio_value(
-                            &mut self.settings.theme,
-                            ThemeChoice::System,
-                            ThemeChoice::System.label(),
-                        )
-                        .changed()
-                    {
-                        changed = true;
-                    }
-                });
-                ui.add_space(8.0);
-                ui.separator();
-
-                ui.heading("New tasks");
-                ui.horizontal(|ui| {
-                    ui.label("Default priority:");
-                    egui::ComboBox::from_id_salt("settings_default_priority")
-                        .selected_text(self.settings.default_priority.label())
-                        .show_ui(ui, |ui| {
-                            if ui
-                                .selectable_value(
-                                    &mut self.settings.default_priority,
-                                    Priority::High,
-                                    "High",
-                                )
-                                .changed()
-                            {
-                                changed = true;
-                                self.new_priority = self.settings.default_priority;
-                            }
-                            if ui
-                                .selectable_value(
-                                    &mut self.settings.default_priority,
-                                    Priority::Medium,
-                                    "Medium",
-                                )
-                                .changed()
-                            {
-                                changed = true;
-                                self.new_priority = self.settings.default_priority;
-                            }
-                            if ui
-                                .selectable_value(
-                                    &mut self.settings.default_priority,
-                                    Priority::Low,
-                                    "Low",
-                                )
-                                .changed()
-                            {
-                                changed = true;
-                                self.new_priority = self.settings.default_priority;
-                            }
-                        });
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Default category:");
-                    if ui
-                        .add(
-                            egui::TextEdit::singleline(&mut self.settings.default_category)
-                                .hint_text("Work")
-                                .desired_width(120.0),
-                        )
-                        .changed()
-                    {
-                        changed = true;
-                        self.new_category = self.settings.default_category.clone();
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Default sort:");
-                    egui::ComboBox::from_id_salt("settings_default_sort")
-                        .selected_text(self.settings.default_sort.label())
-                        .show_ui(ui, |ui| {
-                            if ui
-                                .selectable_value(
-                                    &mut self.settings.default_sort,
-                                    SortMode::Priority,
-                                    "Priority (High first)",
-                                )
-                                .changed()
-                            {
-                                changed = true;
-                                self.sort = self.settings.default_sort;
-                            }
-                            if ui
-                                .selectable_value(
-                                    &mut self.settings.default_sort,
-                                    SortMode::DueDate,
-                                    "Due date (earliest first)",
-                                )
-                                .changed()
-                            {
-                                changed = true;
-                                self.sort = self.settings.default_sort;
-                            }
-                            if ui
-                                .selectable_value(
-                                    &mut self.settings.default_sort,
-                                    SortMode::Manual,
-                                    "Manual (drag to reorder)",
-                                )
-                                .changed()
-                            {
-                                changed = true;
-                                self.sort = self.settings.default_sort;
-                            }
-                        });
-                });
-                ui.add_space(8.0);
-                ui.separator();
-
-                ui.heading("Deleting");
-                if ui
-                    .checkbox(&mut self.settings.confirm_delete, "Ask before deleting a task")
-                    .changed()
-                {
-                    changed = true;
-                }
-                ui.add_space(8.0);
-                ui.separator();
-
-                ui.heading("Data");
-                match tasks_path() {
-                    Some(path) => {
-                        ui.label(format!("Tasks are saved in: {}", path.display()));
-                    }
-                    None => {
-                        ui.label("Tasks file location unavailable.");
-                    }
-                }
-                ui.horizontal(|ui| {
-                    if ui.button("Export tasks as JSON").clicked() {
-                        match export_tasks(&self.tasks) {
-                            Some(path) => {
-                                self.export_message =
-                                    Some(format!("Exported to {}", path.display()));
-                            }
-                            None => {
-                                self.export_message = Some("Export failed.".to_string());
-                            }
-                        }
-                    }
-                    if ui.button("Clear all tasks").clicked() {
-                        self.clear_all_confirm = true;
-                    }
-                });
-                if let Some(message) = &self.export_message {
-                    ui.label(egui::RichText::new(message).small().weak());
-                }
-            });
-        if changed {
-            self.save_settings();
-        }
-        if !open {
-            self.settings_open = false;
-            // A fresh export message is only shown while Settings is open.
-            self.export_message = None;
-        }
-    }
-
-    // The About window: name, version, what it is, who made it.
-    fn show_about_window(&mut self, ctx: &egui::Context) {
-        if !self.about_open {
-            return;
-        }
-        let mut open = true;
-        egui::Window::new("About")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.heading("To Do");
-                ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
-                ui.add_space(4.0);
-                ui.label("A small desktop to-do app.");
-                ui.label("Built with Rust and egui.");
-                ui.label("By Youness Eddahby");
-                ui.add_space(4.0);
-                ui.hyperlink_to(
-                    "github.com/younesseddahby/ToDo-APP",
-                    "https://github.com/younesseddahby/ToDo-APP",
-                );
-            });
-        if !open {
-            self.about_open = false;
-        }
-    }
 }
 
-// This is where egui draws the window, once per frame.
-impl eframe::App for TodoApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // Apply the saved theme every frame, so changing it in
-        // Settings takes effect at once. "System" follows the OS:
-        // egui reads that from the windowing system itself.
-        let theme = match self.settings.theme {
-            ThemeChoice::Light => egui::ThemePreference::Light,
-            ThemeChoice::Dark => egui::ThemePreference::Dark,
-            ThemeChoice::System => egui::ThemePreference::System,
-        };
-        ui.ctx().set_theme(theme);
-
-        let today = today();
-
-        // Wake up every 30 seconds so reminders can fire while the
-        // app is open, even when nothing else is happening.
-        ui.ctx().request_repaint_after(REMINDER_CHECK_EVERY);
-        if self.last_reminder_check.elapsed() >= REMINDER_CHECK_EVERY {
-            self.last_reminder_check = Instant::now();
-            self.fire_due_reminders();
-        }
-
-        // If the category filter points at a category that no longer
-        // exists (its last task was deleted), fall back to "All".
-        if self.category_filter != "All" && !self.categories().contains(&self.category_filter) {
-            self.category_filter = "All".to_string();
-        }
-
-        // ---------- Top bar: title on the left, date, Settings and
-        // About on the right ----------
-        ui.horizontal(|ui| {
-            ui.heading("To Do");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("About").clicked() {
-                    self.about_open = true;
-                }
-                if ui.button("Settings").clicked() {
-                    self.settings_open = true;
-                }
-                ui.label(egui::RichText::new(today.format("%A, %d %B %Y").to_string()).weak());
-            });
-        });
-        ui.add_space(6.0);
-        ui.separator();
-
-        // ---------- New-task form ----------
-        ui.add_space(6.0);
-        // The Add button is laid out first, from the right edge: a
-        // text field that asks for all the remaining width would
-        // otherwise push the button off the edge of the window.
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Add").clicked() {
-                    self.add_task();
-                }
-            });
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut self.input)
-                    .hint_text("New task...")
-                    .desired_width(f32::INFINITY),
-            );
-            // Enter adds the task, like the Add button does.
-            if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                self.add_task();
-            }
-        });
-
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Due:");
-            let due_response = ui.add(
-                egui::TextEdit::singleline(&mut self.new_due)
-                    .hint_text("YYYY-MM-DD")
-                    .desired_width(95.0),
-            );
-            // Typing a new date clears the old error message.
-            if due_response.changed() {
-                self.date_error = false;
-            }
-
-            ui.label("Priority:");
-            egui::ComboBox::from_id_salt("new_priority")
-                .selected_text(self.new_priority.label())
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.new_priority, Priority::High, "High");
-                    ui.selectable_value(&mut self.new_priority, Priority::Medium, "Medium");
-                    ui.selectable_value(&mut self.new_priority, Priority::Low, "Low");
-                });
-
-            ui.label("Category:");
-            egui::ComboBox::from_id_salt("new_category")
-                .selected_text(if self.new_category == "Custom..." {
-                    format!("Custom: {}", self.custom_category)
-                } else {
-                    self.new_category.clone()
-                })
-                .show_ui(ui, |ui| {
-                    for cat in DEFAULT_CATEGORIES {
-                        ui.selectable_value(&mut self.new_category, cat.to_string(), cat);
+impl TodoApp {
+    // The Tasks page: the add form, the filter bar, the task list,
+    // and the footer.
+    fn show_tasks_page(&mut self, ui: &mut egui::Ui, today: chrono::NaiveDate) {
+        // ---------- Add form ----------
+        egui::Frame::default()
+            .fill(ui.visuals().faint_bg_color)
+            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+            .corner_radius(egui::CornerRadius::same(8))
+            .inner_margin(egui::Margin::same(10))
+            .show(ui, |ui| {
+                // Row 1: name, with Attach and Add at the right. The
+                // buttons are laid out first, from the right edge, so
+                // the name field can never push them off the window.
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if icon_label_button(ui, Icon::Plus, "Add", false) {
+                            self.add_task();
+                        }
+                        if icon_label_button(ui, Icon::Paperclip, "Attach", false) {
+                            if let Some(path) = rfd::FileDialog::new().pick_file() {
+                                self.new_attach_sources.push(path);
+                            }
+                        }
+                    });
+                    let response = ui.add(
+                        egui::TextEdit::singleline(&mut self.input)
+                            .hint_text("New task...")
+                            .desired_width(f32::INFINITY),
+                    );
+                    // Enter adds the task, like the Add button does.
+                    if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        self.add_task();
                     }
-                    ui.selectable_value(&mut self.new_category, "Custom...".to_string(), "Custom...");
                 });
-            if self.new_category == "Custom..." {
+
+                // Row 2: description, two lines, optional.
+                ui.add_space(4.0);
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.custom_category)
-                        .hint_text("Category name")
-                        .desired_width(100.0),
+                    egui::TextEdit::multiline(&mut self.new_description)
+                        .hint_text("Description (optional)...")
+                        .desired_rows(2),
                 );
-            }
-        });
 
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Remind:");
-            let remind_response = ui.add(
-                egui::TextEdit::singleline(&mut self.new_reminder)
-                    .hint_text("YYYY-MM-DD HH:MM")
-                    .desired_width(130.0),
-            );
-            if remind_response.changed() {
-                self.reminder_error = false;
-            }
+                // Row 3: due date, priority, category.
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Due:");
+                    let due_response = ui.add(
+                        egui::TextEdit::singleline(&mut self.new_due)
+                            .hint_text("YYYY-MM-DD")
+                            .desired_width(95.0),
+                    );
+                    // Typing a new date clears the old error message.
+                    if due_response.changed() {
+                        self.date_error = false;
+                    }
 
-            ui.label("Repeat:");
-            egui::ComboBox::from_id_salt("new_recurrence")
-                .selected_text(self.new_recurrence.label())
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.new_recurrence, Recurrence::None, "None");
-                    ui.selectable_value(&mut self.new_recurrence, Recurrence::Daily, "Daily");
-                    ui.selectable_value(&mut self.new_recurrence, Recurrence::Weekly, "Weekly");
-                    ui.selectable_value(&mut self.new_recurrence, Recurrence::Monthly, "Monthly");
+                    ui.label("Priority:");
+                    egui::ComboBox::from_id_salt("new_priority")
+                        .selected_text(self.new_priority.label())
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.new_priority, Priority::High, "High");
+                            ui.selectable_value(&mut self.new_priority, Priority::Medium, "Medium");
+                            ui.selectable_value(&mut self.new_priority, Priority::Low, "Low");
+                        });
+
+                    ui.label("Category:");
+                    egui::ComboBox::from_id_salt("new_category")
+                        .selected_text(if self.new_category == "Custom..." {
+                            format!("Custom: {}", self.custom_category)
+                        } else {
+                            self.new_category.clone()
+                        })
+                        .show_ui(ui, |ui| {
+                            for cat in DEFAULT_CATEGORIES {
+                                ui.selectable_value(&mut self.new_category, cat.to_string(), cat);
+                            }
+                            ui.selectable_value(
+                                &mut self.new_category,
+                                "Custom...".to_string(),
+                                "Custom...",
+                            );
+                        });
+                    if self.new_category == "Custom..." {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.custom_category)
+                                .hint_text("Category name")
+                                .desired_width(100.0),
+                        );
+                    }
                 });
-        });
 
-        if self.date_error {
-            ui.colored_label(
-                egui::Color32::from_rgb(220, 70, 70),
-                "Due date must look like YYYY-MM-DD — or leave it empty.",
-            );
-        }
-        if self.reminder_error {
-            ui.colored_label(
-                egui::Color32::from_rgb(220, 70, 70),
-                "Reminder must look like YYYY-MM-DD HH:MM — or leave it empty.",
-            );
-        }
+                // Row 4: reminder, repeat.
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Remind:");
+                    let remind_response = ui.add(
+                        egui::TextEdit::singleline(&mut self.new_reminder)
+                            .hint_text("YYYY-MM-DD HH:MM")
+                            .desired_width(130.0),
+                    );
+                    if remind_response.changed() {
+                        self.reminder_error = false;
+                    }
+
+                    ui.label("Repeat:");
+                    egui::ComboBox::from_id_salt("new_recurrence")
+                        .selected_text(self.new_recurrence.label())
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.new_recurrence, Recurrence::None, "None");
+                            ui.selectable_value(&mut self.new_recurrence, Recurrence::Daily, "Daily");
+                            ui.selectable_value(&mut self.new_recurrence, Recurrence::Weekly, "Weekly");
+                            ui.selectable_value(&mut self.new_recurrence, Recurrence::Monthly, "Monthly");
+                        });
+                });
+
+                // Files picked for the new task, shown as chips with
+                // a remove button. They are only copied into the
+                // attachments folder when the task is added.
+                if !self.new_attach_sources.is_empty() {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        let mut remove: Option<usize> = None;
+                        for (i, source) in self.new_attach_sources.iter().enumerate() {
+                            let name = source
+                                .file_name()
+                                .map(|n| n.to_string_lossy().to_string())
+                                .unwrap_or_default();
+                            // A small paperclip icon in front of the name.
+                            let (icon_rect, _) = ui.allocate_exact_size(
+                                egui::vec2(14.0, 14.0),
+                                egui::Sense::hover(),
+                            );
+                            draw_icon(
+                                ui.painter(),
+                                icon_rect,
+                                Icon::Paperclip,
+                                ui.visuals().weak_text_color(),
+                            );
+                            ui.label(egui::RichText::new(name).small().weak());
+                            if ui.small_button("×").clicked() {
+                                remove = Some(i);
+                            }
+                        }
+                        if let Some(i) = remove {
+                            self.new_attach_sources.remove(i);
+                        }
+                    });
+                }
+
+                if self.date_error {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(220, 70, 70),
+                        "Due date must look like YYYY-MM-DD — or leave it empty.",
+                    );
+                }
+                if self.reminder_error {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(220, 70, 70),
+                        "Reminder must look like YYYY-MM-DD HH:MM — or leave it empty.",
+                    );
+                }
+            });
 
         ui.add_space(6.0);
         ui.separator();
@@ -892,6 +1099,7 @@ impl eframe::App for TodoApp {
         let mut to_delete: Option<usize> = None;
         let mut edit_save = false;
         let mut edit_cancel = false;
+        let mut edit_start: Option<usize> = None;
         // A recurring task ticked done this frame: its next occurrence
         // is created after the loop.
         let mut just_completed: Option<usize> = None;
@@ -900,8 +1108,10 @@ impl eframe::App for TodoApp {
         let mut card_rects: Vec<(usize, egui::Rect)> = Vec::new();
         let mut drag_started: Option<usize> = None;
         let mut drag_stopped: Option<usize> = None;
-        // A sub-task deleted from its card this frame.
-        let mut subtask_to_delete: Option<(usize, usize)> = None;
+        // Changes inside the Edit form, applied after the loop.
+        let mut edit_subtask_to_delete: Option<usize> = None;
+        let mut edit_attachment_to_remove: Option<usize> = None;
+        let mut edit_attach_source_to_remove: Option<usize> = None;
 
         egui::ScrollArea::vertical().show(ui, |ui| {
             if visible.is_empty() {
@@ -920,6 +1130,7 @@ impl eframe::App for TodoApp {
             for index in &visible {
                 let index = *index;
                 let overdue = self.tasks[index].is_overdue(today);
+                let is_editing = self.edit.as_ref().map(|e| e.index) == Some(index);
 
                 // Colours that follow the theme: the hardcoded dark
                 // reds and blues would look wrong in light mode.
@@ -965,421 +1176,31 @@ impl eframe::App for TodoApp {
                     .corner_radius(egui::CornerRadius::same(8))
                     .inner_margin(egui::Margin::same(10))
                     .show(ui, |ui| {
-                        // Row 1: drag grip, checkbox, priority dot,
-                        // title (or the edit field when this task is
-                        // being edited), and the Edit / Delete buttons
-                        // at the right-hand end.
-                        //
-                        // The buttons are laid out first, from the
-                        // right edge: that is what keeps them visible.
-                        // Before this, the title and the controls on
-                        // the left were laid out first and could take
-                        // all the width, pushing the buttons off the
-                        // edge of the window — even in fullscreen.
-                        // Now the buttons keep their space and the
-                        // title wraps in whatever is left.
-                        ui.horizontal(|ui| {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if self.editing == Some(index) {
-                                        // Cancel first: in a
-                                        // right-to-left layout the
-                                        // first widget sits furthest
-                                        // right, so this reads
-                                        // "Save  Cancel" left to right.
-                                        if ui.small_button("Cancel").clicked() {
-                                            edit_cancel = true;
-                                        }
-                                        if ui.small_button("Save").clicked() {
-                                            edit_save = true;
-                                        }
-                                    } else {
-                                        // Delete first, for the same
-                                        // reason: this reads
-                                        // "Edit  Delete" left to right.
-                                        if ui.small_button("Delete").clicked() {
-                                            if self.settings.confirm_delete {
-                                                self.pending_delete = Some((
-                                                    index,
-                                                    self.tasks[index].title.clone(),
-                                                ));
-                                            } else {
-                                                to_delete = Some(index);
-                                            }
-                                        }
-                                        if ui.small_button("Edit").clicked() {
-                                            self.editing = Some(index);
-                                            self.edit_text = self.tasks[index].title.clone();
-                                        }
-                                    }
-                                },
+                        if is_editing {
+                            self.show_edit_form(
+                                ui,
+                                index,
+                                &mut edit_save,
+                                &mut edit_cancel,
+                                &mut edit_subtask_to_delete,
+                                &mut edit_attachment_to_remove,
+                                &mut edit_attach_source_to_remove,
                             );
-
-                            // The drag grip: three short lines drawn
-                            // with the painter. Dragging it reorders
-                            // the task (see the drop handling below).
-                            let (grip_rect, grip_response) = ui.allocate_exact_size(
-                                egui::vec2(14.0, 20.0),
-                                egui::Sense::drag(),
-                            );
-                            let grip_response = grip_response
-                                .on_hover_and_drag_cursor(egui::CursorIcon::Grab);
-                            let painter = ui.painter();
-                            for i in 0..3 {
-                                let y = grip_rect.top() + 5.0 + i as f32 * 5.0;
-                                painter.line_segment(
-                                    [
-                                        egui::pos2(grip_rect.left() + 2.0, y),
-                                        egui::pos2(grip_rect.right() - 2.0, y),
-                                    ],
-                                    egui::Stroke::new(1.5, ui.visuals().weak_text_color()),
-                                );
-                            }
-                            if grip_response.drag_started() {
-                                drag_started = Some(index);
-                            }
-                            if grip_response.drag_stopped() {
-                                drag_stopped = Some(index);
-                            }
-
-                            if ui.checkbox(&mut self.tasks[index].done, "").changed() {
-                                changed = true;
-                                // A recurring task ticked done spawns
-                                // its next occurrence (below the loop).
-                                if self.tasks[index].done
-                                    && self.tasks[index].recurrence != Recurrence::None
-                                {
-                                    just_completed = Some(index);
-                                }
-                            }
-
-                            // The coloured priority dot.
-                            let (dot_rect, _) = ui.allocate_exact_size(
-                                egui::vec2(10.0, 10.0),
-                                egui::Sense::hover(),
-                            );
-                            ui.painter().circle_filled(
-                                dot_rect.center(),
-                                5.0,
-                                self.tasks[index].priority.color(),
-                            );
-
-                            if self.editing == Some(index) {
-                                let response = ui.add(
-                                    egui::TextEdit::singleline(&mut self.edit_text)
-                                        .desired_width(f32::INFINITY),
-                                );
-                                // Enter saves, Escape cancels.
-                                if response.lost_focus()
-                                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                                {
-                                    edit_save = true;
-                                }
-                                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                                    edit_cancel = true;
-                                }
-                            } else {
-                                // Done tasks are shown dimmed and crossed out.
-                                if self.tasks[index].done {
-                                    ui.label(
-                                        egui::RichText::new(&self.tasks[index].title)
-                                            .strikethrough()
-                                            .weak(),
-                                    );
-                                } else {
-                                    ui.label(&self.tasks[index].title);
-                                }
-                            }
-                        });
-
-                        // Row 2: category chip, due date and priority
-                        // picker. It wraps: on a narrow window the
-                        // controls flow onto a second line instead of
-                        // running off the edge. (Edit / Delete moved
-                        // up to row 1.)
-                        ui.horizontal_wrapped(|ui| {
-                            // The category chip: a small rounded tag,
-                            // in a shade that fits the current theme.
-                            let chip_fill = if dark {
-                                egui::Color32::from_rgb(58, 68, 92)
-                            } else {
-                                egui::Color32::from_rgb(222, 230, 242)
-                            };
-                            egui::Frame::default()
-                                .fill(chip_fill)
-                                .corner_radius(egui::CornerRadius::same(6))
-                                .inner_margin(egui::Margin::symmetric(6, 2))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        egui::RichText::new(&self.tasks[index].category)
-                                            .small()
-                                            .strong(),
-                                    );
-                                });
-
-                            // Due date: red when overdue, amber when due
-                            // today, dimmed otherwise.
-                            if let Some(due) = self.tasks[index].due {
-                                if overdue {
-                                    ui.colored_label(
-                                        egui::Color32::from_rgb(240, 90, 90),
-                                        format!("Overdue · {due}"),
-                                    );
-                                } else if due == today {
-                                    ui.colored_label(
-                                        egui::Color32::from_rgb(230, 160, 40),
-                                        "Due today",
-                                    );
-                                } else {
-                                    ui.label(
-                                        egui::RichText::new(format!("Due {due}")).weak(),
-                                    );
-                                }
-                            }
-
-                            ui.label("Priority:");
-                            let mut prio_changed = false;
-                            egui::ComboBox::from_id_salt(format!("task_priority_{index}"))
-                                .selected_text(self.tasks[index].priority.label())
-                                .show_ui(ui, |ui| {
-                                    if ui
-                                        .selectable_value(
-                                            &mut self.tasks[index].priority,
-                                            Priority::High,
-                                            "High",
-                                        )
-                                        .changed()
-                                    {
-                                        prio_changed = true;
-                                    }
-                                    if ui
-                                        .selectable_value(
-                                            &mut self.tasks[index].priority,
-                                            Priority::Medium,
-                                            "Medium",
-                                        )
-                                        .changed()
-                                    {
-                                        prio_changed = true;
-                                    }
-                                    if ui
-                                        .selectable_value(
-                                            &mut self.tasks[index].priority,
-                                            Priority::Low,
-                                            "Low",
-                                        )
-                                        .changed()
-                                    {
-                                        prio_changed = true;
-                                    }
-                                });
-                            if prio_changed {
-                                changed = true;
-                            }
-                        });
-
-                        // Row 3: reminder + recurrence. It wraps, like
-                        // row 2, so nothing runs off the edge.
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label("Remind:");
-                            // The field starts with the task's current
-                            // reminder, or empty when there is none.
-                            if !self.remind_inputs.contains_key(&index) {
-                                let initial = self.tasks[index]
-                                    .reminder
-                                    .map(|r| r.format("%Y-%m-%d %H:%M").to_string())
-                                    .unwrap_or_default();
-                                self.remind_inputs.insert(index, initial);
-                            }
-                            ui.add(
-                                egui::TextEdit::singleline(
-                                    self.remind_inputs.get_mut(&index).unwrap(),
-                                )
-                                .hint_text("YYYY-MM-DD HH:MM")
-                                .desired_width(130.0),
-                            );
-                            if ui.small_button("Set").clicked() {
-                                let text = self
-                                    .remind_inputs
-                                    .get(&index)
-                                    .cloned()
-                                    .unwrap_or_default();
-                                match parse_reminder(&text) {
-                                    Ok(reminder) => {
-                                        self.tasks[index].reminder = reminder;
-                                        self.tasks[index].reminder_fired = false;
-                                        self.remind_error_task = None;
-                                        changed = true;
-                                    }
-                                    Err(()) => {
-                                        self.remind_error_task = Some(index);
-                                    }
-                                }
-                            }
-                            if self.tasks[index].reminder.is_some()
-                                && ui.small_button("Clear").clicked()
-                            {
-                                self.tasks[index].reminder = None;
-                                self.tasks[index].reminder_fired = false;
-                                self.remind_inputs.insert(index, String::new());
-                                self.remind_error_task = None;
-                                changed = true;
-                            }
-
-                            ui.label("Repeat:");
-                            let mut recur_changed = false;
-                            egui::ComboBox::from_id_salt(format!("task_recurrence_{index}"))
-                                .selected_text(self.tasks[index].recurrence.label())
-                                .show_ui(ui, |ui| {
-                                    if ui
-                                        .selectable_value(
-                                            &mut self.tasks[index].recurrence,
-                                            Recurrence::None,
-                                            "None",
-                                        )
-                                        .changed()
-                                    {
-                                        recur_changed = true;
-                                    }
-                                    if ui
-                                        .selectable_value(
-                                            &mut self.tasks[index].recurrence,
-                                            Recurrence::Daily,
-                                            "Daily",
-                                        )
-                                        .changed()
-                                    {
-                                        recur_changed = true;
-                                    }
-                                    if ui
-                                        .selectable_value(
-                                            &mut self.tasks[index].recurrence,
-                                            Recurrence::Weekly,
-                                            "Weekly",
-                                        )
-                                        .changed()
-                                    {
-                                        recur_changed = true;
-                                    }
-                                    if ui
-                                        .selectable_value(
-                                            &mut self.tasks[index].recurrence,
-                                            Recurrence::Monthly,
-                                            "Monthly",
-                                        )
-                                        .changed()
-                                    {
-                                        recur_changed = true;
-                                    }
-                                });
-                            if recur_changed {
-                                changed = true;
-                            }
-                        });
-                        if self.remind_error_task == Some(index) {
-                            ui.colored_label(
-                                egui::Color32::from_rgb(220, 70, 70),
-                                "Reminder must look like YYYY-MM-DD HH:MM — or leave it empty.",
+                        } else {
+                            self.show_card_view(
+                                ui,
+                                index,
+                                today,
+                                overdue,
+                                dark,
+                                &mut to_delete,
+                                &mut edit_start,
+                                &mut just_completed,
+                                &mut changed,
+                                &mut drag_started,
+                                &mut drag_stopped,
                             );
                         }
-                        // A reminder that already fired, or one still
-                        // waiting, shown as a quiet note.
-                        if let Some(reminder) = self.tasks[index].reminder {
-                            if self.tasks[index].reminder_fired {
-                                ui.label(
-                                    egui::RichText::new(format!("Reminder sent · {reminder}"))
-                                        .small()
-                                        .weak(),
-                                );
-                            } else {
-                                ui.label(
-                                    egui::RichText::new(format!("Reminds {reminder}"))
-                                        .small()
-                                        .weak(),
-                                );
-                            }
-                        }
-
-                        // Row 4: sub-tasks.
-                        let (sub_done, sub_total) = self.tasks[index].subtask_progress();
-                        if sub_total > 0 {
-                            ui.label(format!("Sub-tasks: {sub_done}/{sub_total}"));
-                        }
-                        for sub_index in 0..self.tasks[index].subtasks.len() {
-                            // The delete button first, from the right
-                            // edge, so a long sub-task title cannot
-                            // push it off the card.
-                            ui.horizontal(|ui| {
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui.small_button("×").clicked() {
-                                            subtask_to_delete = Some((index, sub_index));
-                                        }
-                                    },
-                                );
-                                if ui
-                                    .checkbox(
-                                        &mut self.tasks[index].subtasks[sub_index].done,
-                                        "",
-                                    )
-                                    .changed()
-                                {
-                                    changed = true;
-                                }
-                                if self.tasks[index].subtasks[sub_index].done {
-                                    ui.label(
-                                        egui::RichText::new(
-                                            &self.tasks[index].subtasks[sub_index].title,
-                                        )
-                                        .strikethrough()
-                                        .weak(),
-                                    );
-                                } else {
-                                    ui.label(&self.tasks[index].subtasks[sub_index].title);
-                                }
-                            });
-                        }
-                        // The Add button is laid out first, from the
-                        // right edge: the text field asks for all the
-                        // remaining width and would otherwise push the
-                        // button off the card.
-                        ui.horizontal(|ui| {
-                            let mut add_clicked = false;
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.small_button("Add").clicked() {
-                                        add_clicked = true;
-                                    }
-                                },
-                            );
-                            if !self.subtask_inputs.contains_key(&index) {
-                                self.subtask_inputs.insert(index, String::new());
-                            }
-                            let response = ui.add(
-                                egui::TextEdit::singleline(
-                                    self.subtask_inputs.get_mut(&index).unwrap(),
-                                )
-                                .hint_text("Add a sub-task...")
-                                .desired_width(f32::INFINITY),
-                            );
-                            let enter_pressed = response.lost_focus()
-                                && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                            if add_clicked || enter_pressed {
-                                let text = self
-                                    .subtask_inputs
-                                    .get(&index)
-                                    .map(|s| s.trim().to_string())
-                                    .unwrap_or_default();
-                                if !text.is_empty() {
-                                    self.tasks[index].subtasks.push(SubTask::new(text));
-                                    self.subtask_inputs.get_mut(&index).map(|s| s.clear());
-                                    changed = true;
-                                }
-                            }
-                        });
                     });
                 card_rects.push((index, frame_response.response.rect));
                 ui.add_space(6.0);
@@ -1387,23 +1208,42 @@ impl eframe::App for TodoApp {
         });
 
         // --- Apply the changes the loop recorded ---
+        if let Some(sub_index) = edit_subtask_to_delete {
+            if let Some(edit) = self.edit.as_mut() {
+                if sub_index < edit.subtasks.len() {
+                    edit.subtasks.remove(sub_index);
+                }
+            }
+        }
+        if let Some(att_index) = edit_attachment_to_remove {
+            if let Some(edit) = self.edit.as_mut() {
+                if att_index < edit.attachments.len() {
+                    edit.attachments.remove(att_index);
+                }
+            }
+        }
+        if let Some(src_index) = edit_attach_source_to_remove {
+            if let Some(edit) = self.edit.as_mut() {
+                if src_index < edit.attach_sources.len() {
+                    edit.attach_sources.remove(src_index);
+                }
+            }
+        }
         if edit_save {
             self.finish_edit(true);
         }
         if edit_cancel {
             self.finish_edit(false);
         }
-        if let Some((index, sub_index)) = subtask_to_delete {
-            self.tasks[index].subtasks.remove(sub_index);
-            changed = true;
+        if let Some(index) = edit_start {
+            self.start_edit(index);
         }
         if let Some(index) = to_delete {
             self.tasks.remove(index);
-            // The deleted task may have been the one being edited.
-            if self.editing == Some(index) {
-                self.editing = None;
+            if self.edit.as_ref().map(|e| e.index) == Some(index) {
+                self.edit = None;
             }
-            self.clear_per_task_inputs();
+            self.clear_transient();
             changed = true;
         }
         // A recurring task ticked done: create its next occurrence.
@@ -1412,7 +1252,7 @@ impl eframe::App for TodoApp {
             if index < self.tasks.len() {
                 if let Some(next) = self.tasks[index].next_occurrence(today) {
                     self.tasks.push(next);
-                    self.clear_per_task_inputs();
+                    self.clear_transient();
                     changed = true;
                 }
             }
@@ -1451,19 +1291,846 @@ impl eframe::App for TodoApp {
                     .clicked()
                 {
                     self.tasks.retain(|t| !t.done);
-                    self.editing = None;
-                    self.clear_per_task_inputs();
+                    self.edit = None;
+                    self.clear_transient();
                     self.save_tasks();
                 }
             });
             ui.label(format!("{remaining} remaining · {done_count} done"));
         });
+    }
+}
 
-        // ---------- Dialogs: delete confirmation, clear-all, Settings, About ----------
+impl TodoApp {
+    // One task card, normal view: grip, checkbox, priority dot,
+    // title, description preview, attachments, and a meta row. The
+    // Edit / Delete icons sit at the right-hand end, laid out first
+    // so they always keep their space.
+    #[allow(clippy::too_many_arguments)]
+    fn show_card_view(
+        &mut self,
+        ui: &mut egui::Ui,
+        index: usize,
+        today: chrono::NaiveDate,
+        overdue: bool,
+        dark: bool,
+        to_delete: &mut Option<usize>,
+        edit_start: &mut Option<usize>,
+        just_completed: &mut Option<usize>,
+        changed: &mut bool,
+        drag_started: &mut Option<usize>,
+        drag_stopped: &mut Option<usize>,
+    ) {
+        // Row 1: actions, grip, checkbox, dot, title.
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if icon_button(ui, Icon::Trash, "Delete this task").clicked() {
+                    if self.settings.confirm_delete {
+                        self.pending_delete =
+                            Some((index, self.tasks[index].title.clone()));
+                    } else {
+                        *to_delete = Some(index);
+                    }
+                }
+                if icon_button(ui, Icon::Pencil, "Edit this task").clicked() {
+                    *edit_start = Some(index);
+                }
+            });
+
+            // The drag grip: three short lines drawn with the painter.
+            // Dragging it reorders the task (see the drop handling).
+            let (grip_rect, grip_response) =
+                ui.allocate_exact_size(egui::vec2(14.0, 20.0), egui::Sense::drag());
+            let grip_response = grip_response.on_hover_and_drag_cursor(egui::CursorIcon::Grab);
+            let painter = ui.painter();
+            for i in 0..3 {
+                let y = grip_rect.top() + 5.0 + i as f32 * 5.0;
+                painter.line_segment(
+                    [
+                        egui::pos2(grip_rect.left() + 2.0, y),
+                        egui::pos2(grip_rect.right() - 2.0, y),
+                    ],
+                    egui::Stroke::new(1.5, ui.visuals().weak_text_color()),
+                );
+            }
+            if grip_response.drag_started() {
+                *drag_started = Some(index);
+            }
+            if grip_response.drag_stopped() {
+                *drag_stopped = Some(index);
+            }
+
+            if ui.checkbox(&mut self.tasks[index].done, "").changed() {
+                *changed = true;
+                // A recurring task ticked done spawns its next
+                // occurrence (after the loop).
+                if self.tasks[index].done
+                    && self.tasks[index].recurrence != Recurrence::None
+                {
+                    *just_completed = Some(index);
+                }
+            }
+
+            // The coloured priority dot.
+            let (dot_rect, _) =
+                ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+            ui.painter().circle_filled(
+                dot_rect.center(),
+                5.0,
+                self.tasks[index].priority.color(),
+            );
+
+            // Done tasks are shown dimmed and crossed out.
+            if self.tasks[index].done {
+                ui.label(
+                    egui::RichText::new(&self.tasks[index].title)
+                        .strikethrough()
+                        .weak(),
+                );
+            } else {
+                ui.label(&self.tasks[index].title);
+            }
+        });
+
+        // Description preview: the first lines, with a "more" button
+        // when there is more to show.
+        let desc = self.tasks[index].description.clone();
+        if !desc.is_empty() {
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                let expanded = self.expanded_desc.contains(&index);
+                let show = if expanded || desc.chars().count() <= 140 {
+                    desc.clone()
+                } else {
+                    let mut s: String = desc.chars().take(140).collect();
+                    s.push('…');
+                    s
+                };
+                ui.label(egui::RichText::new(show).small().weak());
+                if desc.chars().count() > 140 {
+                    if ui.small_button(if expanded { "less" } else { "more" }).clicked() {
+                        if expanded {
+                            self.expanded_desc.remove(&index);
+                        } else {
+                            self.expanded_desc.insert(index);
+                        }
+                    }
+                }
+            });
+        }
+
+        // Attachments: a thumbnail for images, the file name for
+        // anything else. Clicking opens the file.
+        if !self.tasks[index].attachments.is_empty() {
+            ui.add_space(4.0);
+            let attachments = self.tasks[index].attachments.clone();
+            ui.horizontal_wrapped(|ui| {
+                for att in &attachments {
+                    let path = att.stored_path();
+                    let mut opened = false;
+                    if att.is_image() {
+                        if let Some(path) = &path {
+                            if let Some(handle) = self.thumbnail(ui.ctx(), path) {
+                                let response = ui.add(
+                                    egui::Image::new(&handle)
+                                        .fit_to_exact_size(egui::vec2(48.0, 48.0))
+                                        .sense(egui::Sense::click()),
+                                );
+                                if response.clicked() {
+                                    opened = true;
+                                }
+                            } else if ui.small_button(&att.original_name).clicked() {
+                                opened = true;
+                            }
+                        }
+                    } else if ui.small_button(&att.original_name).clicked() {
+                        opened = true;
+                    }
+                    if opened {
+                        if let Some(path) = path {
+                            open_file(&path);
+                        }
+                    }
+                }
+            });
+        }
+
+        // Meta row: category chip, due date, reminder, repeat,
+        // sub-task progress. It wraps, so nothing runs off the edge.
+        ui.horizontal_wrapped(|ui| {
+            let chip_fill = if dark {
+                egui::Color32::from_rgb(58, 68, 92)
+            } else {
+                egui::Color32::from_rgb(222, 230, 242)
+            };
+            egui::Frame::default()
+                .fill(chip_fill)
+                .corner_radius(egui::CornerRadius::same(6))
+                .inner_margin(egui::Margin::symmetric(6, 2))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(&self.tasks[index].category)
+                            .small()
+                            .strong(),
+                    );
+                });
+
+            // Due date: red when overdue, amber when due today,
+            // dimmed otherwise.
+            if let Some(due) = self.tasks[index].due {
+                if overdue {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(240, 90, 90),
+                        format!("Overdue · {due}"),
+                    );
+                } else if due == today {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(230, 160, 40),
+                        "Due today",
+                    );
+                } else {
+                    ui.label(egui::RichText::new(format!("Due {due}")).weak());
+                }
+            }
+
+            // A reminder that already fired, or one still waiting.
+            if let Some(reminder) = self.tasks[index].reminder {
+                if self.tasks[index].reminder_fired {
+                    ui.label(
+                        egui::RichText::new(format!("Reminder sent · {reminder}"))
+                            .small()
+                            .weak(),
+                    );
+                } else {
+                    ui.label(
+                        egui::RichText::new(format!("Reminds {reminder}"))
+                            .small()
+                            .weak(),
+                    );
+                }
+            }
+
+            match self.tasks[index].recurrence {
+                Recurrence::None => {}
+                Recurrence::Daily => {
+                    ui.label(egui::RichText::new("Repeats daily").small().weak());
+                }
+                Recurrence::Weekly => {
+                    ui.label(egui::RichText::new("Repeats weekly").small().weak());
+                }
+                Recurrence::Monthly => {
+                    ui.label(egui::RichText::new("Repeats monthly").small().weak());
+                }
+            }
+
+            let (sub_done, sub_total) = self.tasks[index].subtask_progress();
+            if sub_total > 0 {
+                ui.label(format!("Sub-tasks: {sub_done}/{sub_total}"));
+            }
+        });
+    }
+
+    // The Edit form for a task: one tidy form with everything about
+    // the task. It edits a working copy (`self.edit`); Save writes it
+    // back, Cancel throws it away. The changes the form itself cannot
+    // apply (a sub-task or an attachment removed) are recorded in the
+    // flags and applied after the list loop.
+    #[allow(clippy::too_many_arguments)]
+    fn show_edit_form(
+        &mut self,
+        ui: &mut egui::Ui,
+        _index: usize,
+        edit_save: &mut bool,
+        edit_cancel: &mut bool,
+        edit_subtask_to_delete: &mut Option<usize>,
+        edit_attachment_to_remove: &mut Option<usize>,
+        edit_attach_source_to_remove: &mut Option<usize>,
+    ) {
+        // Row 1: Save / Cancel at the right, then the priority dot
+        // and the title field.
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Cancel").clicked() {
+                    *edit_cancel = true;
+                }
+                if ui.small_button("Save").clicked() {
+                    *edit_save = true;
+                }
+            });
+
+            let (dot_rect, _) =
+                ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+            ui.painter().circle_filled(
+                dot_rect.center(),
+                5.0,
+                self.edit.as_ref().unwrap().priority.color(),
+            );
+
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.edit.as_mut().unwrap().title)
+                    .hint_text("Task name...")
+                    .desired_width(f32::INFINITY),
+            );
+            // Enter saves, Escape cancels.
+            if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                *edit_save = true;
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                *edit_cancel = true;
+            }
+        });
+
+        // Description.
+        ui.add_space(4.0);
+        ui.add(
+            egui::TextEdit::multiline(&mut self.edit.as_mut().unwrap().description)
+                .hint_text("Description...")
+                .desired_rows(3),
+        );
+
+        // Due date, priority, category.
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Due:");
+            let due_response = ui.add(
+                egui::TextEdit::singleline(&mut self.edit.as_mut().unwrap().due)
+                    .hint_text("YYYY-MM-DD")
+                    .desired_width(95.0),
+            );
+            if due_response.changed() {
+                self.edit.as_mut().unwrap().date_error = false;
+            }
+
+            ui.label("Priority:");
+            egui::ComboBox::from_id_salt("edit_priority")
+                .selected_text(self.edit.as_ref().unwrap().priority.label())
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.edit.as_mut().unwrap().priority,
+                        Priority::High,
+                        "High",
+                    );
+                    ui.selectable_value(
+                        &mut self.edit.as_mut().unwrap().priority,
+                        Priority::Medium,
+                        "Medium",
+                    );
+                    ui.selectable_value(
+                        &mut self.edit.as_mut().unwrap().priority,
+                        Priority::Low,
+                        "Low",
+                    );
+                });
+
+            ui.label("Category:");
+            let selected = {
+                let edit = self.edit.as_ref().unwrap();
+                if edit.category == "Custom..." {
+                    format!("Custom: {}", edit.custom_category)
+                } else {
+                    edit.category.clone()
+                }
+            };
+            egui::ComboBox::from_id_salt("edit_category")
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    for cat in DEFAULT_CATEGORIES {
+                        ui.selectable_value(
+                            &mut self.edit.as_mut().unwrap().category,
+                            cat.to_string(),
+                            cat,
+                        );
+                    }
+                    ui.selectable_value(
+                        &mut self.edit.as_mut().unwrap().category,
+                        "Custom...".to_string(),
+                        "Custom...",
+                    );
+                });
+            if self.edit.as_ref().unwrap().category == "Custom..." {
+                ui.add(
+                    egui::TextEdit::singleline(
+                        &mut self.edit.as_mut().unwrap().custom_category,
+                    )
+                    .hint_text("Category name")
+                    .desired_width(100.0),
+                );
+            }
+        });
+
+        // Reminder, repeat.
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Remind:");
+            let remind_response = ui.add(
+                egui::TextEdit::singleline(&mut self.edit.as_mut().unwrap().reminder)
+                    .hint_text("YYYY-MM-DD HH:MM")
+                    .desired_width(130.0),
+            );
+            if remind_response.changed() {
+                self.edit.as_mut().unwrap().reminder_error = false;
+            }
+
+            ui.label("Repeat:");
+            egui::ComboBox::from_id_salt("edit_recurrence")
+                .selected_text(self.edit.as_ref().unwrap().recurrence.label())
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.edit.as_mut().unwrap().recurrence,
+                        Recurrence::None,
+                        "None",
+                    );
+                    ui.selectable_value(
+                        &mut self.edit.as_mut().unwrap().recurrence,
+                        Recurrence::Daily,
+                        "Daily",
+                    );
+                    ui.selectable_value(
+                        &mut self.edit.as_mut().unwrap().recurrence,
+                        Recurrence::Weekly,
+                        "Weekly",
+                    );
+                    ui.selectable_value(
+                        &mut self.edit.as_mut().unwrap().recurrence,
+                        Recurrence::Monthly,
+                        "Monthly",
+                    );
+                });
+        });
+
+        if self.edit.as_ref().unwrap().date_error {
+            ui.colored_label(
+                egui::Color32::from_rgb(220, 70, 70),
+                "Due date must look like YYYY-MM-DD — or leave it empty.",
+            );
+        }
+        if self.edit.as_ref().unwrap().reminder_error {
+            ui.colored_label(
+                egui::Color32::from_rgb(220, 70, 70),
+                "Reminder must look like YYYY-MM-DD HH:MM — or leave it empty.",
+            );
+        }
+
+        // Attachments: the stored ones first, then the files picked
+        // in this edit (not stored until Save). A thumbnail for
+        // images, the name for anything else; clicking opens the file.
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new("Attachments:").small().weak());
+        let attachments = self.edit.as_ref().unwrap().attachments.clone();
+        ui.horizontal_wrapped(|ui| {
+            for (att_index, att) in attachments.iter().enumerate() {
+                let path = att.stored_path();
+                let mut opened = false;
+                if att.is_image() {
+                    if let Some(path) = &path {
+                        if let Some(handle) = self.thumbnail(ui.ctx(), path) {
+                            let response = ui.add(
+                                egui::Image::new(&handle)
+                                    .fit_to_exact_size(egui::vec2(48.0, 48.0))
+                                    .sense(egui::Sense::click()),
+                            );
+                            if response.clicked() {
+                                opened = true;
+                            }
+                        } else if ui.small_button(&att.original_name).clicked() {
+                            opened = true;
+                        }
+                    }
+                } else if ui.small_button(&att.original_name).clicked() {
+                    opened = true;
+                }
+                if opened {
+                    if let Some(path) = path {
+                        open_file(&path);
+                    }
+                }
+                if ui.small_button("×").clicked() {
+                    *edit_attachment_to_remove = Some(att_index);
+                }
+            }
+            let sources = self.edit.as_ref().unwrap().attach_sources.clone();
+            for (src_index, source) in sources.iter().enumerate() {
+                let name = source
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let mut opened = false;
+                if let Some(handle) = self.thumbnail(ui.ctx(), source) {
+                    let response = ui.add(
+                        egui::Image::new(&handle)
+                            .fit_to_exact_size(egui::vec2(48.0, 48.0))
+                            .sense(egui::Sense::click()),
+                    );
+                    if response.clicked() {
+                        opened = true;
+                    }
+                } else if ui.small_button(&name).clicked() {
+                    opened = true;
+                }
+                if opened {
+                    open_file(source);
+                }
+                if ui.small_button("×").clicked() {
+                    *edit_attach_source_to_remove = Some(src_index);
+                }
+            }
+            if icon_label_button(ui, Icon::Paperclip, "Attach", false) {
+                if let Some(path) = rfd::FileDialog::new().pick_file() {
+                    self.edit.as_mut().unwrap().attach_sources.push(path);
+                }
+            }
+        });
+
+        // Sub-tasks: the working copy, with a progress count, a list
+        // to tick or remove, and a row to add one.
+        ui.add_space(4.0);
+        let (sub_done, sub_total) = {
+            let edit = self.edit.as_ref().unwrap();
+            (
+                edit.subtasks.iter().filter(|s| s.done).count(),
+                edit.subtasks.len(),
+            )
+        };
+        if sub_total > 0 {
+            ui.label(format!("Sub-tasks: {sub_done}/{sub_total}"));
+        }
+        let sub_count = self.edit.as_ref().unwrap().subtasks.len();
+        for sub_index in 0..sub_count {
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("×").clicked() {
+                        *edit_subtask_to_delete = Some(sub_index);
+                    }
+                });
+                if ui
+                    .checkbox(
+                        &mut self.edit.as_mut().unwrap().subtasks[sub_index].done,
+                        "",
+                    )
+                    .changed()
+                {
+                    // Nothing to save yet: the working copy is only
+                    // written back on Save.
+                }
+                let title = self
+                    .edit
+                    .as_ref()
+                    .unwrap()
+                    .subtasks[sub_index]
+                    .title
+                    .clone();
+                let done = self.edit.as_ref().unwrap().subtasks[sub_index].done;
+                if done {
+                    ui.label(egui::RichText::new(title).strikethrough().weak());
+                } else {
+                    ui.label(title);
+                }
+            });
+        }
+        // The Add button is laid out first, from the right edge: the
+        // text field asks for all the remaining width and would
+        // otherwise push the button off the card.
+        ui.horizontal(|ui| {
+            let mut add_clicked = false;
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Add").clicked() {
+                    add_clicked = true;
+                }
+            });
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.edit.as_mut().unwrap().subtask_input)
+                    .hint_text("Add a sub-task...")
+                    .desired_width(f32::INFINITY),
+            );
+            let enter_pressed =
+                response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if add_clicked || enter_pressed {
+                let text = self
+                    .edit
+                    .as_ref()
+                    .unwrap()
+                    .subtask_input
+                    .trim()
+                    .to_string();
+                if !text.is_empty() {
+                    self.edit.as_mut().unwrap().subtasks.push(SubTask::new(text));
+                    self.edit.as_mut().unwrap().subtask_input.clear();
+                }
+            }
+        });
+    }
+}
+
+impl TodoApp {
+    // The Settings page, in sections: General (theme and defaults),
+    // Data (where tasks live, export, clear all), and About. Changes
+    // save as soon as they are made, so there is no separate "Save"
+    // button to forget.
+    fn show_settings_page(&mut self, ui: &mut egui::Ui) {
+        let mut changed = false;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.heading("Settings");
+            ui.add_space(8.0);
+
+            ui.heading("General");
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Theme:");
+                if ui
+                    .radio_value(
+                        &mut self.settings.theme,
+                        ThemeChoice::Light,
+                        ThemeChoice::Light.label(),
+                    )
+                    .changed()
+                {
+                    changed = true;
+                }
+                if ui
+                    .radio_value(
+                        &mut self.settings.theme,
+                        ThemeChoice::Dark,
+                        ThemeChoice::Dark.label(),
+                    )
+                    .changed()
+                {
+                    changed = true;
+                }
+                if ui
+                    .radio_value(
+                        &mut self.settings.theme,
+                        ThemeChoice::System,
+                        ThemeChoice::System.label(),
+                    )
+                    .changed()
+                {
+                    changed = true;
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Default priority:");
+                egui::ComboBox::from_id_salt("settings_default_priority")
+                    .selected_text(self.settings.default_priority.label())
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_value(
+                                &mut self.settings.default_priority,
+                                Priority::High,
+                                "High",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                            self.new_priority = self.settings.default_priority;
+                        }
+                        if ui
+                            .selectable_value(
+                                &mut self.settings.default_priority,
+                                Priority::Medium,
+                                "Medium",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                            self.new_priority = self.settings.default_priority;
+                        }
+                        if ui
+                            .selectable_value(
+                                &mut self.settings.default_priority,
+                                Priority::Low,
+                                "Low",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                            self.new_priority = self.settings.default_priority;
+                        }
+                    });
+            });
+            ui.horizontal(|ui| {
+                ui.label("Default category:");
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.settings.default_category)
+                            .hint_text("Work")
+                            .desired_width(120.0),
+                    )
+                    .changed()
+                {
+                    changed = true;
+                    self.new_category = self.settings.default_category.clone();
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Default sort:");
+                egui::ComboBox::from_id_salt("settings_default_sort")
+                    .selected_text(self.settings.default_sort.label())
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_value(
+                                &mut self.settings.default_sort,
+                                SortMode::Priority,
+                                "Priority (High first)",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                            self.sort = self.settings.default_sort;
+                        }
+                        if ui
+                            .selectable_value(
+                                &mut self.settings.default_sort,
+                                SortMode::DueDate,
+                                "Due date (earliest first)",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                            self.sort = self.settings.default_sort;
+                        }
+                        if ui
+                            .selectable_value(
+                                &mut self.settings.default_sort,
+                                SortMode::Manual,
+                                "Manual (drag to reorder)",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                            self.sort = self.settings.default_sort;
+                        }
+                    });
+            });
+            if ui
+                .checkbox(&mut self.settings.confirm_delete, "Ask before deleting a task")
+                .changed()
+            {
+                changed = true;
+            }
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+
+            ui.heading("Data");
+            match tasks_path() {
+                Some(path) => {
+                    ui.label(format!("Tasks are saved in: {}", path.display()));
+                }
+                None => {
+                    ui.label("Tasks file location unavailable.");
+                }
+            }
+            match attachments_dir() {
+                Some(path) => {
+                    ui.label(format!("Attachments are saved in: {}", path.display()));
+                }
+                None => {
+                    ui.label("Attachments folder unavailable.");
+                }
+            }
+            ui.horizontal(|ui| {
+                if ui.button("Export tasks as JSON").clicked() {
+                    match export_tasks(&self.tasks) {
+                        Some(path) => {
+                            self.export_message =
+                                Some(format!("Exported to {}", path.display()));
+                        }
+                        None => {
+                            self.export_message = Some("Export failed.".to_string());
+                        }
+                    }
+                }
+                if ui.button("Clear all tasks").clicked() {
+                    self.clear_all_confirm = true;
+                }
+            });
+            if let Some(message) = &self.export_message {
+                ui.label(egui::RichText::new(message).small().weak());
+            }
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+
+            ui.heading("About");
+            ui.heading("To Do");
+            ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+            ui.add_space(4.0);
+            ui.label("A small desktop to-do app.");
+            ui.label("Built with Rust and egui.");
+            ui.label("By Youness Eddahby");
+            ui.add_space(4.0);
+            ui.hyperlink_to(
+                "github.com/younesseddahby/ToDo-APP",
+                "https://github.com/younesseddahby/ToDo-APP",
+            );
+        });
+        if changed {
+            self.save_settings();
+        }
+    }
+}
+
+// This is where egui draws the window, once per frame.
+impl eframe::App for TodoApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // Apply the saved theme every frame, so changing it in
+        // Settings takes effect at once. "System" follows the OS:
+        // egui reads that from the windowing system itself.
+        let theme = match self.settings.theme {
+            ThemeChoice::Light => egui::ThemePreference::Light,
+            ThemeChoice::Dark => egui::ThemePreference::Dark,
+            ThemeChoice::System => egui::ThemePreference::System,
+        };
+        ui.ctx().set_theme(theme);
+
+        let today = today();
+
+        // Wake up every 30 seconds so reminders can fire while the
+        // app is open, even when nothing else is happening.
+        ui.ctx().request_repaint_after(REMINDER_CHECK_EVERY);
+        if self.last_reminder_check.elapsed() >= REMINDER_CHECK_EVERY {
+            self.last_reminder_check = Instant::now();
+            self.fire_due_reminders();
+        }
+
+        // If the category filter points at a category that no longer
+        // exists (its last task was deleted), fall back to "All".
+        if self.category_filter != "All" && !self.categories().contains(&self.category_filter) {
+            self.category_filter = "All".to_string();
+        }
+
+        // ---------- Top bar: title on the left, date on the right ----------
+        ui.horizontal(|ui| {
+            ui.heading("To Do");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(egui::RichText::new(today.format("%A, %d %B %Y").to_string()).weak());
+            });
+        });
+        ui.add_space(4.0);
+
+        // ---------- Page tabs: Tasks / Settings ----------
+        ui.horizontal(|ui| {
+            if icon_label_button(ui, Icon::List, "Tasks", self.page == Page::Tasks) {
+                self.page = Page::Tasks;
+            }
+            if icon_label_button(ui, Icon::Gear, "Settings", self.page == Page::Settings) {
+                self.page = Page::Settings;
+            }
+        });
+        ui.add_space(4.0);
+        ui.separator();
+        ui.add_space(6.0);
+
+        // ---------- The page ----------
+        match self.page {
+            Page::Tasks => self.show_tasks_page(ui, today),
+            Page::Settings => self.show_settings_page(ui),
+        }
+
+        // ---------- Dialogs: delete confirmation, clear-all ----------
         self.show_delete_confirm_window(ui.ctx());
         self.show_clear_all_window(ui.ctx());
-        self.show_settings_window(ui.ctx());
-        self.show_about_window(ui.ctx());
     }
 }
 
