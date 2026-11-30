@@ -137,3 +137,7 @@ Sixteen tests cover the model: loading v1, v2 and v3 files, date and
 reminder parsing, recurrence dates, next occurrences, sub-task
 defaults, description and attachment defaults, attachment storage,
 and settings defaults, loading and round-trips.
+
+## License
+
+MIT — see LICENSE.
