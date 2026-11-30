@@ -7,13 +7,25 @@ on those machines.
 
 ## What it does
 
-- Add a task (type it and press Enter, or click **Add**)
+- Add a task (type it and press Enter, or click **Add**), with an
+  optional due date (`YYYY-MM-DD`), a priority and a category
+- **Edit** a task's title (Enter saves, Escape cancels)
 - Tick the checkbox to mark a task done (done tasks are dimmed and
   crossed out)
-- Delete a task
-- **Clear completed** removes all done tasks (greyed out when there
-  is nothing to clear)
-- A counter shows how many tasks are still open, e.g. `2 remaining`
+- **Priorities** — High / Medium / Low, shown as a red / amber /
+  green dot, changeable per task
+- **Due dates** — overdue tasks (past date, not done) are highlighted
+  in red, tasks due today in amber
+- **Categories** — Work, Personal, Other, or any custom category you
+  type; shown as a small tag on each task
+- **Filter tabs** — All / Active / Done, with counts — plus a search
+  box and a category filter
+- **Sort** by priority (High first) or by due date (earliest first,
+  tasks without a date last)
+- Delete a task, and **Clear completed** removes all done tasks
+  (greyed out when there is nothing to clear)
+- A counter shows how many tasks are still open, e.g.
+  `2 remaining · 1 done`
 
 ## Where tasks are saved
 
@@ -25,7 +37,9 @@ closing the app:
 ```
 
 If that file is missing or broken, the app just starts with an
-empty list.
+empty list. Files saved by v1 of the app (which only had a title
+and a done flag) still load fine — the new fields get their
+defaults (no due date, Medium priority, category "Other").
 
 ## How to run it
 
@@ -44,20 +58,31 @@ empty list.
    ```
 
    The first build takes a few minutes — `eframe` pulls in a lot of
-   crates. Later builds are fast.
+   crates. Later builds are fast. To keep temperatures down on a
+   hot laptop, build with fewer jobs:
+
+   ```sh
+   cargo run -j 2
+   ```
 
    For a faster, smaller binary, use `cargo run --release`.
 
+3. Run the tests:
+
+   ```sh
+   cargo test
+   ```
+
 ## The code
 
-Everything lives in `src/main.rs` (one file, ~190 lines):
+The code is split in two files:
 
-- `Task` — a task: a `title` and a `done` flag, saved with serde.
-- `TodoApp` — the app state: the task list plus the text in the
-  input box.
-- `load_tasks()` / `save_tasks()` — read/write the JSON file.
-- `impl eframe::App for TodoApp` — the `ui()` method draws the
-  window: input row, task list, counter row.
+- `src/task.rs` — the data model: `Task`, `Priority`, loading and
+  saving the JSON file, due-date parsing, and two tests (a v1 file
+  still loads; due dates parse correctly).
+- `src/main.rs` — the app state and the window: the header with
+  today's date, the new-task form, the filter/search/sort controls,
+  and the task cards.
 
-Good first things to try adding: editing a task, due dates,
-drag-to-reorder, or a filter (all / active / done).
+Good first things to try adding: a due-date picker instead of typing
+the date, drag-to-reorder, or recurring tasks.
