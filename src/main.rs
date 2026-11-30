@@ -14,8 +14,9 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use task::{
-    load_tasks, now, parse_due_date, parse_reminder, save_tasks, today, Priority, Recurrence,
-    SubTask, Task, DEFAULT_CATEGORIES,
+    export_tasks, load_settings, load_tasks, now, parse_due_date, parse_reminder, save_settings,
+    save_tasks, tasks_path, today, Priority, Recurrence, Settings, SortMode, SubTask, Task,
+    ThemeChoice, DEFAULT_CATEGORIES,
 };
 
 // Which tasks the list shows.
@@ -27,27 +28,8 @@ enum Filter {
     Done,
 }
 
-// How the list is ordered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum SortMode {
-    #[default]
-    Priority,
-    DueDate,
-    // The order the tasks are stored in. This is the only mode where
-    // drag-to-reorder makes sense: with Priority or DueDate sorting,
-    // the list is re-sorted every frame anyway.
-    Manual,
-}
-
-impl SortMode {
-    fn label(self) -> &'static str {
-        match self {
-            SortMode::Priority => "Priority",
-            SortMode::DueDate => "Due date",
-            SortMode::Manual => "Manual",
-        }
-    }
-}
+// SortMode lives in `task.rs` now: it is part of the settings, so the
+// model owns it.
 
 // How often the app checks for due reminders.
 const REMINDER_CHECK_EVERY: Duration = Duration::from_secs(30);
@@ -55,6 +37,7 @@ const REMINDER_CHECK_EVERY: Duration = Duration::from_secs(30);
 // The whole application state.
 struct TodoApp {
     tasks: Vec<Task>,
+    settings: Settings,
 
     // --- the "new task" form ---
     input: String,              // title being typed
@@ -87,6 +70,17 @@ struct TodoApp {
     // --- drag-to-reorder ---
     dragging: Option<usize>, // the task (by index) currently being dragged
 
+    // --- settings / about dialogs ---
+    settings_open: bool,
+    about_open: bool,
+    // --- delete confirmation ---
+    // (index, title): the title is kept so a stale index — the list
+    // changed while the dialog was open — is caught, not deleted.
+    pending_delete: Option<(usize, String)>,
+    clear_all_confirm: bool,
+    // Feedback shown in Settings after an export ("Exported to ...").
+    export_message: Option<String>,
+
     // --- reminders ---
     last_reminder_check: Instant,
 }
@@ -99,12 +93,19 @@ impl Default for TodoApp {
 
 impl TodoApp {
     fn new() -> Self {
+        // Settings are loaded first: the form and the sort order
+        // start from the saved defaults.
+        let settings = load_settings();
+        let new_priority = settings.default_priority;
+        let new_category = settings.default_category.clone();
+        let sort = settings.default_sort;
         Self {
             tasks: load_tasks(),
+            settings,
             input: String::new(),
             new_due: String::new(),
-            new_priority: Priority::Medium,
-            new_category: "Work".to_string(),
+            new_priority,
+            new_category,
             custom_category: String::new(),
             new_reminder: String::new(),
             new_recurrence: Recurrence::None,
@@ -113,19 +114,28 @@ impl TodoApp {
             filter: Filter::All,
             search: String::new(),
             category_filter: "All".to_string(),
-            sort: SortMode::Priority,
+            sort,
             editing: None,
             edit_text: String::new(),
             remind_inputs: HashMap::new(),
             remind_error_task: None,
             subtask_inputs: HashMap::new(),
             dragging: None,
+            settings_open: false,
+            about_open: false,
+            pending_delete: None,
+            clear_all_confirm: false,
+            export_message: None,
             last_reminder_check: Instant::now(),
         }
     }
 
     fn save_tasks(&self) {
         save_tasks(&self.tasks);
+    }
+
+    fn save_settings(&self) {
+        save_settings(&self.settings);
     }
 
     // Drop the per-task text fields. Called after any change that
@@ -139,7 +149,7 @@ impl TodoApp {
     // The category the new task gets: the picked one, or the typed
     // custom one (falling back to "Other" when it is empty).
     fn chosen_category(&self) -> String {
-        if self.new_category == "Custom..." {
+        let picked = if self.new_category == "Custom..." {
             let custom = self.custom_category.trim();
             if custom.is_empty() {
                 "Other".to_string()
@@ -148,6 +158,13 @@ impl TodoApp {
             }
         } else {
             self.new_category.clone()
+        };
+        // An empty default category (e.g. cleared in Settings) also
+        // means "Other" — a task should never end up uncategorised.
+        if picked.trim().is_empty() {
+            "Other".to_string()
+        } else {
+            picked
         }
     }
 
@@ -341,11 +358,328 @@ impl TodoApp {
         self.clear_per_task_inputs();
         self.save_tasks();
     }
+
+    // The "Delete this task?" confirmation window. The window itself
+    // only records what the user picked; the removal happens here,
+    // after it, so nothing is deleted while the window is being drawn.
+    fn show_delete_confirm_window(&mut self, ctx: &egui::Context) {
+        let Some((index, title)) = self.pending_delete.clone() else {
+            return;
+        };
+        let mut confirmed = false;
+        let mut cancelled = false;
+        let mut open = true;
+        egui::Window::new("Delete task?")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label(format!("Delete \"{title}\"?"));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Delete").clicked() {
+                        confirmed = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancelled = true;
+                    }
+                });
+            });
+        if confirmed {
+            // Only delete if the task is still there and still the
+            // same one: the list may have changed while the dialog
+            // was open.
+            if index < self.tasks.len() && self.tasks[index].title == title {
+                self.tasks.remove(index);
+                if self.editing == Some(index) {
+                    self.editing = None;
+                }
+                self.clear_per_task_inputs();
+                self.save_tasks();
+            }
+            self.pending_delete = None;
+        } else if cancelled || !open {
+            self.pending_delete = None;
+        }
+    }
+
+    // The "Clear all tasks?" confirmation window. Clearing all always
+    // asks, whatever the confirm-before-delete setting says.
+    fn show_clear_all_window(&mut self, ctx: &egui::Context) {
+        if !self.clear_all_confirm {
+            return;
+        }
+        let mut confirmed = false;
+        let mut cancelled = false;
+        let mut open = true;
+        egui::Window::new("Clear all tasks?")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label("This deletes every task. There is no undo.");
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Clear all").clicked() {
+                        confirmed = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancelled = true;
+                    }
+                });
+            });
+        if confirmed {
+            self.tasks.clear();
+            self.editing = None;
+            self.pending_delete = None;
+            self.clear_per_task_inputs();
+            self.save_tasks();
+        }
+        if confirmed || cancelled || !open {
+            self.clear_all_confirm = false;
+        }
+    }
+
+    // The Settings window. Changes save as soon as they are made, so
+    // there is no separate "Save" button to forget.
+    fn show_settings_window(&mut self, ctx: &egui::Context) {
+        if !self.settings_open {
+            return;
+        }
+        let mut open = true;
+        let mut changed = false;
+        egui::Window::new("Settings")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(430.0)
+            .show(ctx, |ui| {
+                ui.heading("Appearance");
+                ui.horizontal(|ui| {
+                    ui.label("Theme:");
+                    if ui
+                        .radio_value(
+                            &mut self.settings.theme,
+                            ThemeChoice::Light,
+                            ThemeChoice::Light.label(),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if ui
+                        .radio_value(
+                            &mut self.settings.theme,
+                            ThemeChoice::Dark,
+                            ThemeChoice::Dark.label(),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if ui
+                        .radio_value(
+                            &mut self.settings.theme,
+                            ThemeChoice::System,
+                            ThemeChoice::System.label(),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                });
+                ui.add_space(8.0);
+                ui.separator();
+
+                ui.heading("New tasks");
+                ui.horizontal(|ui| {
+                    ui.label("Default priority:");
+                    egui::ComboBox::from_id_salt("settings_default_priority")
+                        .selected_text(self.settings.default_priority.label())
+                        .show_ui(ui, |ui| {
+                            if ui
+                                .selectable_value(
+                                    &mut self.settings.default_priority,
+                                    Priority::High,
+                                    "High",
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                                self.new_priority = self.settings.default_priority;
+                            }
+                            if ui
+                                .selectable_value(
+                                    &mut self.settings.default_priority,
+                                    Priority::Medium,
+                                    "Medium",
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                                self.new_priority = self.settings.default_priority;
+                            }
+                            if ui
+                                .selectable_value(
+                                    &mut self.settings.default_priority,
+                                    Priority::Low,
+                                    "Low",
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                                self.new_priority = self.settings.default_priority;
+                            }
+                        });
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Default category:");
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut self.settings.default_category)
+                                .hint_text("Work")
+                                .desired_width(120.0),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                        self.new_category = self.settings.default_category.clone();
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Default sort:");
+                    egui::ComboBox::from_id_salt("settings_default_sort")
+                        .selected_text(self.settings.default_sort.label())
+                        .show_ui(ui, |ui| {
+                            if ui
+                                .selectable_value(
+                                    &mut self.settings.default_sort,
+                                    SortMode::Priority,
+                                    "Priority (High first)",
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                                self.sort = self.settings.default_sort;
+                            }
+                            if ui
+                                .selectable_value(
+                                    &mut self.settings.default_sort,
+                                    SortMode::DueDate,
+                                    "Due date (earliest first)",
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                                self.sort = self.settings.default_sort;
+                            }
+                            if ui
+                                .selectable_value(
+                                    &mut self.settings.default_sort,
+                                    SortMode::Manual,
+                                    "Manual (drag to reorder)",
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                                self.sort = self.settings.default_sort;
+                            }
+                        });
+                });
+                ui.add_space(8.0);
+                ui.separator();
+
+                ui.heading("Deleting");
+                if ui
+                    .checkbox(&mut self.settings.confirm_delete, "Ask before deleting a task")
+                    .changed()
+                {
+                    changed = true;
+                }
+                ui.add_space(8.0);
+                ui.separator();
+
+                ui.heading("Data");
+                match tasks_path() {
+                    Some(path) => {
+                        ui.label(format!("Tasks are saved in: {}", path.display()));
+                    }
+                    None => {
+                        ui.label("Tasks file location unavailable.");
+                    }
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Export tasks as JSON").clicked() {
+                        match export_tasks(&self.tasks) {
+                            Some(path) => {
+                                self.export_message =
+                                    Some(format!("Exported to {}", path.display()));
+                            }
+                            None => {
+                                self.export_message = Some("Export failed.".to_string());
+                            }
+                        }
+                    }
+                    if ui.button("Clear all tasks").clicked() {
+                        self.clear_all_confirm = true;
+                    }
+                });
+                if let Some(message) = &self.export_message {
+                    ui.label(egui::RichText::new(message).small().weak());
+                }
+            });
+        if changed {
+            self.save_settings();
+        }
+        if !open {
+            self.settings_open = false;
+            // A fresh export message is only shown while Settings is open.
+            self.export_message = None;
+        }
+    }
+
+    // The About window: name, version, what it is, who made it.
+    fn show_about_window(&mut self, ctx: &egui::Context) {
+        if !self.about_open {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("About")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.heading("To Do");
+                ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+                ui.add_space(4.0);
+                ui.label("A small desktop to-do app.");
+                ui.label("Built with Rust and egui.");
+                ui.label("By Youness Eddahby");
+                ui.add_space(4.0);
+                ui.hyperlink_to(
+                    "github.com/younesseddahby/ToDo-APP",
+                    "https://github.com/younesseddahby/ToDo-APP",
+                );
+            });
+        if !open {
+            self.about_open = false;
+        }
+    }
 }
 
 // This is where egui draws the window, once per frame.
 impl eframe::App for TodoApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // Apply the saved theme every frame, so changing it in
+        // Settings takes effect at once. "System" follows the OS:
+        // egui reads that from the windowing system itself.
+        let theme = match self.settings.theme {
+            ThemeChoice::Light => egui::ThemePreference::Light,
+            ThemeChoice::Dark => egui::ThemePreference::Dark,
+            ThemeChoice::System => egui::ThemePreference::System,
+        };
+        ui.ctx().set_theme(theme);
+
         let today = today();
 
         // Wake up every 30 seconds so reminders can fire while the
@@ -362,10 +696,17 @@ impl eframe::App for TodoApp {
             self.category_filter = "All".to_string();
         }
 
-        // ---------- Header: title + today's date ----------
+        // ---------- Top bar: title on the left, date, Settings and
+        // About on the right ----------
         ui.horizontal(|ui| {
             ui.heading("To Do");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("About").clicked() {
+                    self.about_open = true;
+                }
+                if ui.button("Settings").clicked() {
+                    self.settings_open = true;
+                }
                 ui.label(egui::RichText::new(today.format("%A, %d %B %Y").to_string()).weak());
             });
         });
@@ -374,7 +715,15 @@ impl eframe::App for TodoApp {
 
         // ---------- New-task form ----------
         ui.add_space(6.0);
+        // The Add button is laid out first, from the right edge: a
+        // text field that asks for all the remaining width would
+        // otherwise push the button off the edge of the window.
         ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Add").clicked() {
+                    self.add_task();
+                }
+            });
             let response = ui.add(
                 egui::TextEdit::singleline(&mut self.input)
                     .hint_text("New task...")
@@ -384,13 +733,10 @@ impl eframe::App for TodoApp {
             if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 self.add_task();
             }
-            if ui.button("Add").clicked() {
-                self.add_task();
-            }
         });
 
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Due:");
             let due_response = ui.add(
                 egui::TextEdit::singleline(&mut self.new_due)
@@ -434,7 +780,7 @@ impl eframe::App for TodoApp {
         });
 
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Remind:");
             let remind_response = ui.add(
                 egui::TextEdit::singleline(&mut self.new_reminder)
@@ -477,7 +823,7 @@ impl eframe::App for TodoApp {
         let total = self.tasks.len();
         let active = self.tasks.iter().filter(|t| !t.done).count();
         let done_count = total - active;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .selectable_label(self.filter == Filter::All, format!("All ({total})"))
                 .clicked()
@@ -505,7 +851,7 @@ impl eframe::App for TodoApp {
 
         // ---------- Sort + category filter ----------
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Sort by:");
             egui::ComboBox::from_id_salt("sort_by")
                 .selected_text(self.sort.label())
@@ -559,30 +905,52 @@ impl eframe::App for TodoApp {
 
         egui::ScrollArea::vertical().show(ui, |ui| {
             if visible.is_empty() {
-                ui.add_space(8.0);
-                if self.tasks.is_empty() {
-                    ui.label("No tasks yet — add one above.");
-                } else {
-                    ui.label("Nothing matches the current filter.");
-                }
+                ui.add_space(24.0);
+                ui.vertical_centered(|ui| {
+                    if self.tasks.is_empty() {
+                        ui.heading("No tasks yet");
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new("Add your first one above.").weak());
+                    } else {
+                        ui.label("Nothing matches the current filter.");
+                    }
+                });
             }
 
             for index in &visible {
                 let index = *index;
                 let overdue = self.tasks[index].is_overdue(today);
 
-                // Overdue tasks get a faint red card; the task being
-                // dragged gets an accent outline; the rest get the
-                // theme's subtle card colour.
+                // Colours that follow the theme: the hardcoded dark
+                // reds and blues would look wrong in light mode.
+                let dark = ui.visuals().dark_mode;
                 let (card_fill, card_stroke) = if self.dragging == Some(index) {
                     (
                         ui.visuals().faint_bg_color,
-                        egui::Stroke::new(2.0, egui::Color32::from_rgb(120, 160, 230)),
+                        egui::Stroke::new(
+                            2.0,
+                            if dark {
+                                egui::Color32::from_rgb(120, 160, 230)
+                            } else {
+                                egui::Color32::from_rgb(70, 120, 210)
+                            },
+                        ),
                     )
                 } else if overdue {
                     (
-                        egui::Color32::from_rgb(72, 34, 34),
-                        egui::Stroke::new(1.0, egui::Color32::from_rgb(200, 80, 80)),
+                        if dark {
+                            egui::Color32::from_rgb(72, 34, 34)
+                        } else {
+                            egui::Color32::from_rgb(255, 232, 232)
+                        },
+                        egui::Stroke::new(
+                            1.0,
+                            if dark {
+                                egui::Color32::from_rgb(200, 80, 80)
+                            } else {
+                                egui::Color32::from_rgb(210, 70, 70)
+                            },
+                        ),
                     )
                 } else {
                     (
@@ -599,8 +967,55 @@ impl eframe::App for TodoApp {
                     .show(ui, |ui| {
                         // Row 1: drag grip, checkbox, priority dot,
                         // title (or the edit field when this task is
-                        // being edited).
+                        // being edited), and the Edit / Delete buttons
+                        // at the right-hand end.
+                        //
+                        // The buttons are laid out first, from the
+                        // right edge: that is what keeps them visible.
+                        // Before this, the title and the controls on
+                        // the left were laid out first and could take
+                        // all the width, pushing the buttons off the
+                        // edge of the window — even in fullscreen.
+                        // Now the buttons keep their space and the
+                        // title wraps in whatever is left.
                         ui.horizontal(|ui| {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if self.editing == Some(index) {
+                                        // Cancel first: in a
+                                        // right-to-left layout the
+                                        // first widget sits furthest
+                                        // right, so this reads
+                                        // "Save  Cancel" left to right.
+                                        if ui.small_button("Cancel").clicked() {
+                                            edit_cancel = true;
+                                        }
+                                        if ui.small_button("Save").clicked() {
+                                            edit_save = true;
+                                        }
+                                    } else {
+                                        // Delete first, for the same
+                                        // reason: this reads
+                                        // "Edit  Delete" left to right.
+                                        if ui.small_button("Delete").clicked() {
+                                            if self.settings.confirm_delete {
+                                                self.pending_delete = Some((
+                                                    index,
+                                                    self.tasks[index].title.clone(),
+                                                ));
+                                            } else {
+                                                to_delete = Some(index);
+                                            }
+                                        }
+                                        if ui.small_button("Edit").clicked() {
+                                            self.editing = Some(index);
+                                            self.edit_text = self.tasks[index].title.clone();
+                                        }
+                                    }
+                                },
+                            );
+
                             // The drag grip: three short lines drawn
                             // with the painter. Dragging it reorders
                             // the task (see the drop handling below).
@@ -664,12 +1079,6 @@ impl eframe::App for TodoApp {
                                 if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                                     edit_cancel = true;
                                 }
-                                if ui.small_button("Save").clicked() {
-                                    edit_save = true;
-                                }
-                                if ui.small_button("Cancel").clicked() {
-                                    edit_cancel = true;
-                                }
                             } else {
                                 // Done tasks are shown dimmed and crossed out.
                                 if self.tasks[index].done {
@@ -684,12 +1093,21 @@ impl eframe::App for TodoApp {
                             }
                         });
 
-                        // Row 2: category chip, due date, priority
-                        // picker, Edit / Delete buttons.
-                        ui.horizontal(|ui| {
-                            // The category chip: a small rounded tag.
+                        // Row 2: category chip, due date and priority
+                        // picker. It wraps: on a narrow window the
+                        // controls flow onto a second line instead of
+                        // running off the edge. (Edit / Delete moved
+                        // up to row 1.)
+                        ui.horizontal_wrapped(|ui| {
+                            // The category chip: a small rounded tag,
+                            // in a shade that fits the current theme.
+                            let chip_fill = if dark {
+                                egui::Color32::from_rgb(58, 68, 92)
+                            } else {
+                                egui::Color32::from_rgb(222, 230, 242)
+                            };
                             egui::Frame::default()
-                                .fill(egui::Color32::from_rgb(58, 68, 92))
+                                .fill(chip_fill)
                                 .corner_radius(egui::CornerRadius::same(6))
                                 .inner_margin(egui::Margin::symmetric(6, 2))
                                 .show(ui, |ui| {
@@ -759,26 +1177,11 @@ impl eframe::App for TodoApp {
                             if prio_changed {
                                 changed = true;
                             }
-
-                            // Edit / Delete sit at the right-hand end.
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.small_button("Delete").clicked() {
-                                        to_delete = Some(index);
-                                    }
-                                    if self.editing != Some(index)
-                                        && ui.small_button("Edit").clicked()
-                                    {
-                                        self.editing = Some(index);
-                                        self.edit_text = self.tasks[index].title.clone();
-                                    }
-                                },
-                            );
                         });
 
-                        // Row 3: reminder + recurrence.
-                        ui.horizontal(|ui| {
+                        // Row 3: reminder + recurrence. It wraps, like
+                        // row 2, so nothing runs off the edge.
+                        ui.horizontal_wrapped(|ui| {
                             ui.label("Remind:");
                             // The field starts with the task's current
                             // reminder, or empty when there is none.
@@ -904,7 +1307,18 @@ impl eframe::App for TodoApp {
                             ui.label(format!("Sub-tasks: {sub_done}/{sub_total}"));
                         }
                         for sub_index in 0..self.tasks[index].subtasks.len() {
+                            // The delete button first, from the right
+                            // edge, so a long sub-task title cannot
+                            // push it off the card.
                             ui.horizontal(|ui| {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui.small_button("×").clicked() {
+                                            subtask_to_delete = Some((index, sub_index));
+                                        }
+                                    },
+                                );
                                 if ui
                                     .checkbox(
                                         &mut self.tasks[index].subtasks[sub_index].done,
@@ -925,17 +1339,22 @@ impl eframe::App for TodoApp {
                                 } else {
                                     ui.label(&self.tasks[index].subtasks[sub_index].title);
                                 }
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui.small_button("×").clicked() {
-                                            subtask_to_delete = Some((index, sub_index));
-                                        }
-                                    },
-                                );
                             });
                         }
+                        // The Add button is laid out first, from the
+                        // right edge: the text field asks for all the
+                        // remaining width and would otherwise push the
+                        // button off the card.
                         ui.horizontal(|ui| {
+                            let mut add_clicked = false;
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.small_button("Add").clicked() {
+                                        add_clicked = true;
+                                    }
+                                },
+                            );
                             if !self.subtask_inputs.contains_key(&index) {
                                 self.subtask_inputs.insert(index, String::new());
                             }
@@ -946,7 +1365,6 @@ impl eframe::App for TodoApp {
                                 .hint_text("Add a sub-task...")
                                 .desired_width(f32::INFINITY),
                             );
-                            let add_clicked = ui.small_button("Add").clicked();
                             let enter_pressed = response.lost_focus()
                                 && ui.input(|i| i.key_pressed(egui::Key::Enter));
                             if add_clicked || enter_pressed {
@@ -1023,8 +1441,9 @@ impl eframe::App for TodoApp {
         let done_count = self.tasks.len() - remaining;
         let any_done = done_count > 0;
 
+        // The Clear button is laid out first, from the right edge,
+        // so it can never be pushed off the window.
         ui.horizontal(|ui| {
-            ui.label(format!("{remaining} remaining · {done_count} done"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // The button is greyed out when there is nothing to clear.
                 if ui
@@ -1037,7 +1456,14 @@ impl eframe::App for TodoApp {
                     self.save_tasks();
                 }
             });
+            ui.label(format!("{remaining} remaining · {done_count} done"));
         });
+
+        // ---------- Dialogs: delete confirmation, clear-all, Settings, About ----------
+        self.show_delete_confirm_window(ui.ctx());
+        self.show_clear_all_window(ui.ctx());
+        self.show_settings_window(ui.ctx());
+        self.show_about_window(ui.ctx());
     }
 }
 

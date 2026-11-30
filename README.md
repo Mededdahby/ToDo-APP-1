@@ -23,6 +23,22 @@ Windows or macOS build is one `cargo build` away on those machines.
 - Sort by priority, by due date, or Manual (the order you dragged them into)
 - Delete a task; Clear completed removes all done tasks
 - A counter shows what is still open, e.g. `2 remaining · 1 done`
+- Settings (top right): theme, defaults for new tasks, confirm-before-
+  delete, export and clear-all
+- About (top right): version and a link to the repo
+
+## Settings & About
+
+The Settings button (top right) holds the theme (Light, Dark, or follow
+the system), the defaults for new tasks (priority, category, sort
+order), and whether deleting a task asks first. It also shows where
+your tasks live, exports them as JSON, and can clear them all (that
+one always asks first).
+
+The About button shows the version and a link to the repo.
+
+Settings are saved in `~/.local/share/todo-app/settings.json`, next to
+the tasks file. If it is missing, the app just uses the defaults.
 
 ## Where tasks are saved
 
@@ -89,11 +105,12 @@ is different, edit the `Exec=` line in the `.desktop` file to match.
 Two files:
 
 - `src/task.rs` — the data model: `Task`, `Priority`, `Recurrence`,
-  `SubTask`, loading and saving the JSON file, date and reminder
-  parsing, and the tests.
-- `src/main.rs` — the app state and the window: header, new-task form,
-  filter/search/sort controls, the task cards, reminders and drag
-  reordering.
+  `SubTask`, `SortMode`, `Settings`, loading and saving the JSON
+  files, date and reminder parsing, and the tests.
+- `src/main.rs` — the app state and the window: top bar, new-task form,
+  filter/search/sort controls, the task cards, reminders, drag
+  reordering, and the Settings and About dialogs.
 
-Ten tests cover the model: loading v1 and v2 files, date and reminder
-parsing, recurrence dates, next occurrences, and sub-task defaults.
+Thirteen tests cover the model: loading v1 and v2 files, date and
+reminder parsing, recurrence dates, next occurrences, sub-task
+defaults, and settings defaults, loading and round-trips.

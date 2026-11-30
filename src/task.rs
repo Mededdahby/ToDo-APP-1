@@ -48,6 +48,29 @@ impl Priority {
     }
 }
 
+// How the list is ordered. This lives here (not in `main.rs`)
+// because it is part of the settings: the default sort order is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SortMode {
+    #[default]
+    Priority,
+    DueDate,
+    // The order the tasks are stored in. This is the only mode where
+    // drag-to-reorder makes sense: with Priority or DueDate sorting,
+    // the list is re-sorted every frame anyway.
+    Manual,
+}
+
+impl SortMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            SortMode::Priority => "Priority",
+            SortMode::DueDate => "Due date",
+            SortMode::Manual => "Manual",
+        }
+    }
+}
+
 // How often a task repeats. When a recurring task is ticked done, the
 // app creates the next occurrence with the due date moved forward.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -86,6 +109,65 @@ impl Recurrence {
     pub fn advance_datetime(self, dt: NaiveDateTime) -> Option<NaiveDateTime> {
         self.advance_date(dt.date())
             .map(|date| date.and_time(dt.time()))
+    }
+}
+
+// Light, dark, or follow the system theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ThemeChoice {
+    Light,
+    Dark,
+    #[default]
+    System,
+}
+
+impl ThemeChoice {
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemeChoice::Light => "Light",
+            ThemeChoice::Dark => "Dark",
+            ThemeChoice::System => "System",
+        }
+    }
+}
+
+// App settings, saved as JSON next to the tasks file.
+//
+// `#[serde(default)]` on the struct is what makes a missing or partial
+// settings file load cleanly: any field the file does not mention is
+// filled in from `Default` instead of failing to load.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub theme: ThemeChoice,
+    pub default_priority: Priority,
+    pub default_category: String,
+    pub default_sort: SortMode,
+    // When true, deleting a task asks first. On by default.
+    pub confirm_delete: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: ThemeChoice::System,
+            default_priority: Priority::Medium,
+            default_category: "Work".to_string(),
+            default_sort: SortMode::Priority,
+            confirm_delete: true,
+        }
+    }
+}
+
+impl Settings {
+    // Parse settings from JSON text. A broken file just means the
+    // defaults — the app never refuses to start over this.
+    pub fn from_json(text: &str) -> Settings {
+        serde_json::from_str(text).unwrap_or_default()
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".to_string())
     }
 }
 
@@ -281,6 +363,49 @@ pub fn save_tasks(tasks: &[Task]) {
             let _ = fs::write(&path, json);
         }
     }
+}
+
+// Where the settings file lives: <data dir>/todo-app/settings.json
+pub fn settings_path() -> Option<PathBuf> {
+    dirs::data_dir().map(|dir| dir.join("todo-app").join("settings.json"))
+}
+
+// Load the settings. A missing or broken file just means the defaults.
+pub fn load_settings() -> Settings {
+    let Some(path) = settings_path() else {
+        return Settings::default();
+    };
+    let Ok(contents) = fs::read_to_string(path) else {
+        return Settings::default();
+    };
+    Settings::from_json(&contents)
+}
+
+// Write the settings to the JSON file.
+pub fn save_settings(settings: &Settings) {
+    if let Some(path) = settings_path() {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(&path, settings.to_json());
+    }
+}
+
+// Where an export goes: <data dir>/todo-app/tasks-export.json
+pub fn export_path() -> Option<PathBuf> {
+    dirs::data_dir().map(|dir| dir.join("todo-app").join("tasks-export.json"))
+}
+
+// Write all tasks to the export file. Returns the path on success,
+// so the app can tell the user where the file went.
+pub fn export_tasks(tasks: &[Task]) -> Option<PathBuf> {
+    let path = export_path()?;
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let json = serde_json::to_string_pretty(tasks).ok()?;
+    fs::write(&path, json).ok()?;
+    Some(path)
 }
 
 #[cfg(test)]
@@ -488,5 +613,47 @@ mod tests {
         task.subtasks[0].done = true;
         task.subtasks[2].done = true;
         assert_eq!(task.subtask_progress(), (2, 3));
+    }
+
+    #[test]
+    fn settings_defaults() {
+        let s = Settings::default();
+        assert_eq!(s.theme, ThemeChoice::System);
+        assert_eq!(s.default_priority, Priority::Medium);
+        assert_eq!(s.default_category, "Work");
+        assert_eq!(s.default_sort, SortMode::Priority);
+        assert!(s.confirm_delete);
+    }
+
+    #[test]
+    fn settings_load_from_json() {
+        // An empty file means all defaults.
+        assert_eq!(Settings::from_json("{}"), Settings::default());
+        // A partial file fills in just what it says, the rest defaults.
+        let s = Settings::from_json(r#"{"theme": "Dark", "confirm_delete": false}"#);
+        assert_eq!(s.theme, ThemeChoice::Dark);
+        assert!(!s.confirm_delete);
+        assert_eq!(s.default_priority, Priority::Medium);
+        assert_eq!(s.default_category, "Work");
+        assert_eq!(s.default_sort, SortMode::Priority);
+        // A broken file means defaults, not a crash.
+        assert_eq!(Settings::from_json("not json at all"), Settings::default());
+        // An unknown theme value also falls back to defaults.
+        assert_eq!(
+            Settings::from_json(r#"{"theme": "Neon"}"#),
+            Settings::default()
+        );
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let mut s = Settings::default();
+        s.theme = ThemeChoice::Light;
+        s.default_priority = Priority::High;
+        s.default_category = "Personal".to_string();
+        s.default_sort = SortMode::DueDate;
+        s.confirm_delete = false;
+        let back = Settings::from_json(&s.to_json());
+        assert_eq!(back, s);
     }
 }
