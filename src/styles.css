@@ -148,6 +148,8 @@ code {
 .head-title.overdue-title { color: var(--high); }
 .head-sub { color: var(--muted); font-size: 15px; margin: 6px 0 0; }
 .head-sub b { color: var(--ink); }
+.head-load { color: var(--muted); font-size: 14px; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+.head-load b { color: var(--ink); }
 .day-progress { flex: none; text-align: right; }
 .day-progress .num { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .day-progress .num span { color: var(--muted); font-weight: 600; font-size: 16px; }

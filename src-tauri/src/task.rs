@@ -328,6 +328,11 @@ pub struct Task {
     // count toward no day in the streaks and stats.
     #[serde(default)]
     pub completed_at: Option<NaiveDate>,
+    // How long the task takes, in minutes. None means "no estimate":
+    // the task contributes nothing to the day's load. Old files have
+    // no such field, so they load with None.
+    #[serde(default)]
+    pub estimate_minutes: Option<u32>,
 }
 
 #[allow(dead_code)]
@@ -353,6 +358,7 @@ impl Task {
             recurrence,
             subtasks: Vec::new(),
             completed_at: None,
+            estimate_minutes: None,
         }
     }
 
@@ -420,7 +426,21 @@ impl Task {
                 .collect(),
             // Not done yet, so no completion date.
             completed_at: None,
+            // The next occurrence takes the same time as this one.
+            estimate_minutes: self.estimate_minutes,
         })
+    }
+}
+
+// Check an estimate before it is stored: None means "no estimate",
+// and a number must be a positive amount of minutes, at most a full
+// day (1440). Anything else is rejected, so a bad value can never be
+// saved on a task.
+pub fn validate_estimate_minutes(value: Option<u32>) -> Result<Option<u32>, ()> {
+    match value {
+        None => Ok(None),
+        Some(minutes) if (1..=1440).contains(&minutes) => Ok(Some(minutes)),
+        Some(_) => Err(()),
     }
 }
 
@@ -563,6 +583,8 @@ mod tests {
         assert!(tasks[0].subtasks.is_empty());
         // A v1 file has no completion date either.
         assert_eq!(tasks[0].completed_at, None);
+        // And no time estimate either.
+        assert_eq!(tasks[0].estimate_minutes, None);
         assert!(tasks[1].done);
     }
 
@@ -888,6 +910,67 @@ mod tests {
         assert_eq!(next.completed_at, None);
         // And the completed task keeps its stamp.
         assert_eq!(task.completed_at, Some(today));
+    }
+
+    #[test]
+    fn estimate_round_trips() {
+        // A file saved before estimates existed loads with no estimate.
+        let tasks: Vec<Task> =
+            serde_json::from_str(r#"[{"title": "Old task", "done": false}]"#).unwrap();
+        assert_eq!(tasks[0].estimate_minutes, None);
+
+        // One saved with an estimate keeps it through a round trip.
+        let json = r#"[{"title": "Timed task", "done": false, "estimate_minutes": 45}]"#;
+        let tasks: Vec<Task> = serde_json::from_str(json).unwrap();
+        assert_eq!(tasks[0].estimate_minutes, Some(45));
+        let back: Vec<Task> =
+            serde_json::from_str(&serde_json::to_string(&tasks).unwrap()).unwrap();
+        assert_eq!(back[0].estimate_minutes, Some(45));
+
+        // A fresh task has no estimate.
+        let task = Task::new(
+            "New task".to_string(),
+            None,
+            Priority::Medium,
+            "Work".to_string(),
+            None,
+            Recurrence::None,
+        );
+        assert_eq!(task.estimate_minutes, None);
+    }
+
+    #[test]
+    fn estimate_validation() {
+        // No estimate is fine, and so is any positive amount of
+        // minutes up to a full day.
+        assert_eq!(validate_estimate_minutes(None).unwrap(), None);
+        assert_eq!(validate_estimate_minutes(Some(1)).unwrap(), Some(1));
+        assert_eq!(validate_estimate_minutes(Some(30)).unwrap(), Some(30));
+        assert_eq!(validate_estimate_minutes(Some(1440)).unwrap(), Some(1440));
+        // Zero minutes and more than a day are rejected.
+        assert!(validate_estimate_minutes(Some(0)).is_err());
+        assert!(validate_estimate_minutes(Some(1441)).is_err());
+    }
+
+    #[test]
+    fn next_occurrence_carries_estimate() {
+        let today = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+        let mut task = Task::new(
+            "Water the plants".to_string(),
+            Some(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            Priority::Low,
+            "Personal".to_string(),
+            None,
+            Recurrence::Daily,
+        );
+        // A recurring task takes the same time each time.
+        task.estimate_minutes = Some(45);
+        let next = task.next_occurrence(today).unwrap();
+        assert_eq!(next.estimate_minutes, Some(45));
+        // And one with no estimate stays that way.
+        task.estimate_minutes = None;
+        let next = task.next_occurrence(today).unwrap();
+        assert_eq!(next.estimate_minutes, None);
     }
 
     #[test]

@@ -70,6 +70,11 @@ struct NewTaskInput {
     description: String,
     reminder: String,
     recurrence: Recurrence,
+    // How long the task takes, in minutes. The page sends
+    // `estimateMinutes`; absent or null means "no estimate".
+    // Validated in `add_task` (1..=1440 minutes).
+    #[serde(default)]
+    estimate_minutes: Option<u32>,
     // Files the user picked with Attach, as full paths. They are
     // copied into the attachments folder here.
     attach_sources: Vec<String>,
@@ -103,6 +108,8 @@ fn add_task(state: State<'_, SharedState>, input: NewTaskInput) -> Result<Vec<Ta
         parse_due_date(&input.due).map_err(|_| "Use YYYY-MM-DD for the due date.".to_string())?;
     let reminder = parse_reminder(&input.reminder)
         .map_err(|_| "Use YYYY-MM-DD HH:MM for the reminder.".to_string())?;
+    let estimate = task::validate_estimate_minutes(input.estimate_minutes)
+        .map_err(|_| "Estimate must be between 1 and 1440 minutes.".to_string())?;
     let category = if input.category.trim().is_empty() {
         "Other".to_string()
     } else {
@@ -117,6 +124,7 @@ fn add_task(state: State<'_, SharedState>, input: NewTaskInput) -> Result<Vec<Ta
         input.recurrence,
     );
     new_task.description = input.description.trim().to_string();
+    new_task.estimate_minutes = estimate;
     for source in &input.attach_sources {
         if let Some(att) = store_attachment(std::path::Path::new(source)) {
             new_task.attachments.push(att);
@@ -146,6 +154,10 @@ fn update_task(
     if task.reminder != state.tasks[index].reminder {
         task.reminder_fired = false;
     }
+    // An edited estimate must be valid too — the same range as when
+    // the task was added.
+    task.estimate_minutes = task::validate_estimate_minutes(task.estimate_minutes)
+        .map_err(|_| "Estimate must be between 1 and 1440 minutes.".to_string())?;
     // Keep the completion date honest: a done task with no date was
     // finished today; a task that is not done has no completion date.
     if task.done && task.completed_at.is_none() {
