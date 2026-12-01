@@ -423,12 +423,15 @@ textarea.field-input { resize: vertical; min-height: 52px; line-height: 1.45; }
 .timer-num { font-size: 56px; font-weight: 800; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; }
 .timer-lbl { font-size: 13px; color: var(--muted); margin-top: 6px; font-weight: 600; }
 .timer-ctl { display: flex; gap: 10px; justify-content: center; margin-top: 18px; }
+.timer-note { margin: 14px 0 0; font-size: 13.5px; font-weight: 700; color: var(--accent-ink); }
 .timer-btn {
   border: 1px solid var(--border); background: var(--card); border-radius: 999px;
   padding: 8px 18px; font-size: 14px; font-weight: 700; cursor: pointer; color: var(--ink);
 }
 .timer-btn:hover:not(:disabled) { border-color: var(--accent); }
 .timer-btn:disabled { opacity: 0.55; cursor: default; }
+.timer-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.timer-btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .focus-task {
   margin-top: 36px; text-align: left; background: var(--card); border: 1px solid var(--border);
   border-radius: 18px; padding: 24px 26px;

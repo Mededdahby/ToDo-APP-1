@@ -57,6 +57,17 @@ let thumbnails = {}; // stored_name -> data URL (image attachments)
 let view = "today"; // today | upcoming | overdue | all | completed | settings
 let focusIndex = null; // index of the task in focus, or null
 let viewBeforeFocus = "today"; // view to return to when focus closes
+// Pomodoro timer (Focus view). Timestamp-based: when running, endAt is
+// the moment the current session ends and the remaining time is computed
+// from Date.now() on every tick, so a throttled tab cannot drift it.
+// lengthMs is the session's length when it started (the ring's full
+// circle); remainingMs is the leftover while paused.
+let POMO_WORK_MS = 25 * 60 * 1000;
+let POMO_BREAK_MS = 5 * 60 * 1000;
+const POMO_ADD_MS = 5 * 60 * 1000;
+const POMO_ROUNDS = 4;
+const POMO_RING_C = 703.7; // 2 * PI * 112, the timer ring's circumference
+let pomo = null; // { phase, session, lengthMs, remainingMs, endAt, running, note, taskIndex } or null
 let lastShown = []; // { task, index } currently on screen (for thumbnails)
 let draggedCard = null; // card being dragged (for same-group drops)
 let draggedGroup = null; // its group container
@@ -786,12 +797,149 @@ async function openAttachment(storedName) {
   catch (e) { alert(String(e)); }
 }
 
-// ---------- Focus view ----------
-// A full-screen view for one task. The timer is static in this step:
-// the real Pomodoro timer arrives in the next step.
+// ---------- Focus view + Pomodoro timer ----------
+// A full-screen view for one task with a real Pomodoro timer: 25-minute
+// work sessions, 5-minute breaks, 4 sessions per round. Exiting focus
+// pauses the timer (remaining time, session and phase stay in memory);
+// re-entering the same task resumes it paused; a different task resets
+// it to session 1, 25:00, paused.
+function pomoReset() {
+  pomo = {
+    phase: "work", session: 1,
+    lengthMs: POMO_WORK_MS, remainingMs: POMO_WORK_MS,
+    endAt: null, running: false, note: "", taskIndex: null,
+  };
+}
+function pomoRemainingMs() {
+  if (!pomo) return 0;
+  if (pomo.running && pomo.endAt !== null) return Math.max(0, pomo.endAt - Date.now());
+  return pomo.remainingMs;
+}
+function fmtMs(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+function updateTimerDisplay() {
+  if (!pomo) return;
+  const remaining = pomoRemainingMs();
+  const done = pomo.phase === "done";
+  const num = $("timer-num"), lbl = $("timer-lbl"), arc = $("timer-arc");
+  if (done) {
+    num.textContent = "Done";
+    lbl.textContent = "round complete";
+    arc.style.strokeDashoffset = String(POMO_RING_C);
+    $("focus-eyebrow").textContent = "ALL 4 SESSIONS DONE";
+  } else {
+    num.textContent = fmtMs(remaining);
+    lbl.textContent = pomo.phase === "break" ? "break — breathe" : "left in this session";
+    const frac = pomo.lengthMs > 0
+      ? Math.min(1, Math.max(0, remaining / pomo.lengthMs))
+      : 0;
+    arc.style.strokeDashoffset = String(POMO_RING_C * (1 - frac));
+    $("focus-eyebrow").textContent = pomo.phase === "break"
+      ? `BREAK · POMODORO ${pomo.session} OF ${POMO_ROUNDS} DONE`
+      : `FOCUS · POMODORO ${pomo.session} OF ${POMO_ROUNDS}`;
+  }
+  const pauseBtn = $("timer-pause");
+  pauseBtn.disabled = done;
+  pauseBtn.textContent = pomo.running ? "❚❚ Pause" : "▶ Resume";
+  $("timer-add").disabled = done;
+  const skipBtn = $("timer-skip");
+  skipBtn.disabled = done || pomo.phase !== "break";
+  skipBtn.title = pomo.phase === "break" ? "" : "Only during a break";
+  $("timer-restart").hidden = !done;
+  const note = $("timer-note");
+  if (pomo.note) {
+    note.hidden = false;
+    note.textContent = pomo.note;
+  } else {
+    note.hidden = true;
+  }
+  $("focus-timer-svg").setAttribute("aria-label", done
+    ? "Pomodoro round complete"
+    : `${fmtMs(remaining)} left in this session`);
+}
+// One tick (every 250 ms): refresh the display, and move to the next
+// phase when the current session runs out.
+function pomoTick() {
+  if (!pomo || !pomo.running) return;
+  if (pomoRemainingMs() > 0) { updateTimerDisplay(); return; }
+  if (pomo.phase === "work") {
+    if (pomo.session >= POMO_ROUNDS) {
+      pomo.phase = "done";
+      pomo.running = false;
+      pomo.endAt = null;
+      pomo.remainingMs = 0;
+      pomo.note = "Round complete — nice work.";
+    } else {
+      pomo.phase = "break";
+      pomo.lengthMs = POMO_BREAK_MS;
+      pomo.remainingMs = POMO_BREAK_MS;
+      pomo.endAt = Date.now() + POMO_BREAK_MS;
+      pomo.running = true;
+      pomo.note = "Session done — take a 5-minute break.";
+    }
+  } else {
+    pomo.session += 1;
+    pomo.phase = "work";
+    pomo.lengthMs = POMO_WORK_MS;
+    pomo.remainingMs = POMO_WORK_MS;
+    pomo.endAt = Date.now() + POMO_WORK_MS;
+    pomo.running = true;
+    pomo.note = "Break over — back to it.";
+  }
+  updateTimerDisplay();
+}
+function pomoPause() {
+  if (!pomo || pomo.phase === "done" || !pomo.running) return;
+  pomo.remainingMs = pomoRemainingMs();
+  pomo.endAt = null;
+  pomo.running = false;
+  updateTimerDisplay();
+}
+function pomoResume() {
+  if (!pomo || pomo.phase === "done" || pomo.running) return;
+  pomo.endAt = Date.now() + pomo.remainingMs;
+  pomo.running = true;
+  updateTimerDisplay();
+}
+function pomoToggle() {
+  if (!pomo) return;
+  if (pomo.running) pomoPause();
+  else pomoResume();
+}
+function pomoAddFive() {
+  if (!pomo || pomo.phase === "done") return;
+  if (pomo.running) {
+    pomo.endAt += POMO_ADD_MS;
+    pomo.remainingMs = pomo.endAt - Date.now();
+  } else {
+    pomo.remainingMs += POMO_ADD_MS;
+  }
+  updateTimerDisplay();
+}
+function pomoSkipBreak() {
+  if (!pomo || pomo.phase !== "break") return;
+  pomo.session += 1;
+  pomo.phase = "work";
+  pomo.lengthMs = POMO_WORK_MS;
+  pomo.remainingMs = POMO_WORK_MS;
+  pomo.endAt = pomo.running ? Date.now() + POMO_WORK_MS : null;
+  pomo.note = "Break over — back to it.";
+  updateTimerDisplay();
+}
+function pomoRestartRound() {
+  pomoReset();
+  updateTimerDisplay();
+}
+
 function openFocus(index) {
   if (!tasks[index]) return;
   viewBeforeFocus = view;
+  if (!pomo || pomo.taskIndex !== index) pomoReset();
+  pomo.taskIndex = index;
   focusIndex = index;
   $("app").classList.add("focusing");
   $("view-focus").hidden = false;
@@ -799,6 +947,7 @@ function openFocus(index) {
   window.scrollTo(0, 0);
 }
 function closeFocus() {
+  pomoPause(); // keep remaining time, session and phase for re-entry
   focusIndex = null;
   $("app").classList.remove("focusing");
   $("view-focus").hidden = true;
@@ -851,6 +1000,7 @@ function renderFocus() {
   doneBtn.addEventListener("click", async () => {
     try {
       tasks = await invoke("toggle_task", { index: focusIndex });
+      pomo = null; // marking the focused task done stops and resets the timer
       closeFocus();
     } catch (e) { alert(String(e)); }
   });
@@ -859,6 +1009,7 @@ function renderFocus() {
   $("focus-next").innerHTML = next
     ? `Next up: <b>${esc(next.task.title)}</b>`
     : "Nothing next — you're clear.";
+  updateTimerDisplay();
 }
 
 // ---------- Add form ----------
@@ -1369,7 +1520,13 @@ function init() {
   // Focus view.
   $("focus-exit").addEventListener("click", closeFocus);
 
-  ["set-theme", "set-default-priority", "set-default-category", "set-default-sort", "set-confirm-delete"]
+  // Pomodoro timer controls (Focus view).
+  $("timer-pause").addEventListener("click", pomoToggle);
+  $("timer-add").addEventListener("click", pomoAddFive);
+  $("timer-skip").addEventListener("click", pomoSkipBreak);
+  $("timer-restart").addEventListener("click", pomoRestartRound);
+  setInterval(pomoTick, 250);
+["set-theme","set-default-priority","set-default-category","set-default-sort","set-confirm-delete"]
     .forEach((id) => $(id).addEventListener("change", saveSettingsFromForm));
   $("btn-export").addEventListener("click", async () => {
     try {
