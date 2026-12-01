@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>To Do</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-logo" src="logo.svg" alt="To Do logo" width="34" height="34">
+      <div class="brand-text">
+        <h1>To Do</h1>
+        <p class="brand-date" id="today-date"></p>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="Pages">
+      <button class="tab active" id="tab-tasks" type="button">Tasks</button>
+      <button class="tab" id="tab-settings" type="button">Settings</button>
+    </nav>
+  </header>
+
+  <main class="page">
+    <!-- ============ Tasks page ============ -->
+    <section id="view-tasks" class="view">
+      <form class="add-card" id="add-form" autocomplete="off">
+        <div class="add-row">
+          <input class="add-name" id="new-title" type="text" placeholder="New task..." aria-label="Task name">
+          <button class="btn btn-ghost" id="btn-attach" type="button" title="Attach a file">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+            Attach
+          </button>
+          <button class="btn btn-primary" id="btn-add" type="submit">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            Add task
+          </button>
+        </div>
+        <div class="add-pending" id="pending-attachments" hidden></div>
+        <p class="form-error" id="add-error" role="alert" hidden></p>
+        <button class="details-toggle" id="btn-details" type="button" aria-expanded="false">
+          <span class="details-toggle-label">Details — due, priority, category, reminder, repeat, description</span>
+          <span class="details-toggle-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="add-details" id="add-details" hidden>
+          <label class="field">
+            <span class="field-label">Description</span>
+            <textarea class="field-input" id="new-description" rows="2" placeholder="Description (optional)..."></textarea>
+          </label>
+          <div class="details-grid">
+            <label class="field">
+              <span class="field-label">Due</span>
+              <input class="field-input" id="new-due" type="text" placeholder="YYYY-MM-DD" inputmode="numeric">
+            </label>
+            <label class="field">
+              <span class="field-label">Priority</span>
+              <select class="field-input" id="new-priority">
+                <option value="High">High</option>
+                <option value="Medium" selected>Medium</option>
+                <option value="Low">Low</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Category</span>
+              <select class="field-input" id="new-category">
+                <option value="Work" selected>Work</option>
+                <option value="Personal">Personal</option>
+                <option value="Other">Other</option>
+                <option value="__custom">Custom...</option>
+              </select>
+            </label>
+            <label class="field" id="custom-category-wrap" hidden>
+              <span class="field-label">Custom category</span>
+              <input class="field-input" id="new-custom-category" type="text" placeholder="Category name">
+            </label>
+            <label class="field">
+              <span class="field-label">Remind</span>
+              <input class="field-input" id="new-reminder" type="text" placeholder="YYYY-MM-DD HH:MM" inputmode="numeric">
+            </label>
+            <label class="field">
+              <span class="field-label">Repeat</span>
+              <select class="field-input" id="new-recurrence">
+                <option value="None" selected>None</option>
+                <option value="Daily">Daily</option>
+                <option value="Weekly">Weekly</option>
+                <option value="Monthly">Monthly</option>
+              </select>
+            </label>
+          </div>
+          <p class="form-error" id="add-date-error" role="alert" hidden></p>
+        </div>
+      </form>
+
+      <div class="filter-bar">
+        <div class="filter-tabs" role="tablist" aria-label="Filter tasks">
+          <button class="filter-tab active" data-filter="all" type="button">All <span class="count" id="count-all">0</span></button>
+          <button class="filter-tab" data-filter="active" type="button">Active <span class="count" id="count-active">0</span></button>
+          <button class="filter-tab" data-filter="done" type="button">Done <span class="count" id="count-done">0</span></button>
+        </div>
+        <input class="search" id="search" type="search" placeholder="Search..." aria-label="Search tasks">
+      </div>
+      <div class="sort-bar">
+        <label class="sort-field">Sort by
+          <select id="sort-by" class="field-input field-input-inline">
+            <option value="Priority">Priority (High first)</option>
+            <option value="DueDate">Due date (earliest first)</option>
+            <option value="Manual">Manual (drag to reorder)</option>
+          </select>
+        </label>
+        <label class="sort-field">Category
+          <select id="category-filter" class="field-input field-input-inline">
+            <option value="All">All</option>
+          </select>
+        </label>
+        <p class="drag-tip" id="drag-tip">Tip: drag a task by its grip to reorder it — that switches the sort to Manual.</p>
+      </div>
+
+      <div class="task-list" id="task-list"></div>
+
+      <div class="empty" id="empty-state" hidden>
+        <p class="empty-title">No tasks here yet</p>
+        <p class="empty-text">Add your first task above — a name is all it needs.</p>
+      </div>
+
+      <footer class="footer">
+        <span id="footer-counts">0 remaining</span>
+        <button class="btn btn-ghost btn-small" id="btn-clear-completed" type="button">Clear completed</button>
+      </footer>
+    </section>
+
+    <!-- ============ Settings page ============ -->
+    <section id="view-settings" class="view" hidden>
+      <div class="settings-card">
+        <h2>General</h2>
+        <label class="field">
+          <span class="field-label">Theme</span>
+          <select class="field-input" id="set-theme">
+            <option value="System">System</option>
+            <option value="Light">Light</option>
+            <option value="Dark">Dark</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Default priority</span>
+          <select class="field-input" id="set-default-priority">
+            <option value="High">High</option>
+            <option value="Medium" selected>Medium</option>
+            <option value="Low">Low</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Default category</span>
+          <input class="field-input" id="set-default-category" type="text" value="Work">
+        </label>
+        <label class="field">
+          <span class="field-label">Default sort</span>
+          <select class="field-input" id="set-default-sort">
+            <option value="Priority">Priority</option>
+            <option value="DueDate">Due date</option>
+            <option value="Manual">Manual</option>
+          </select>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="set-confirm-delete" checked>
+          <span>Ask before deleting a task</span>
+        </label>
+      </div>
+
+      <div class="settings-card">
+        <h2>Data</h2>
+        <p class="data-line">Tasks file <code id="path-tasks">—</code></p>
+        <p class="data-line">Settings file <code id="path-settings">—</code></p>
+        <p class="data-line">Attachments folder <code id="path-attachments">—</code></p>
+        <div class="data-actions">
+          <button class="btn btn-ghost" id="btn-export" type="button">Export tasks to JSON</button>
+          <button class="btn btn-danger" id="btn-clear-all" type="button">Clear all tasks</button>
+        </div>
+        <p class="form-note" id="export-note" hidden></p>
+      </div>
+
+      <div class="settings-card about">
+        <h2>About</h2>
+        <p class="about-name">To Do <span class="about-version">0.1.0</span></p>
+        <p>Built with Rust and Tauri.</p>
+        <p>By Youness Eddahby.</p>
+        <p><a href="https://github.com/younesseddahby/ToDo-APP" target="_blank" rel="noreferrer">github.com/younesseddahby/ToDo-APP</a></p>
+        <p class="about-license">MIT licensed — free and open source.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ============ Edit dialog ============ -->
+<dialog class="edit-dialog" id="edit-dialog">
+  <form method="dialog" class="edit-form" id="edit-form" autocomplete="off">
+    <h2>Edit task</h2>
+    <label class="field">
+      <span class="field-label">Task name</span>
+      <input class="field-input" id="edit-title" type="text">
+    </label>
+    <label class="field">
+      <span class="field-label">Description</span>
+      <textarea class="field-input" id="edit-description" rows="3"></textarea>
+    </label>
+    <div class="details-grid">
+      <label class="field">
+        <span class="field-label">Due</span>
+        <input class="field-input" id="edit-due" type="text" placeholder="YYYY-MM-DD" inputmode="numeric">
+      </label>
+      <label class="field">
+        <span class="field-label">Priority</span>
+        <select class="field-input" id="edit-priority">
+          <option value="High">High</option>
+          <option value="Medium">Medium</option>
+          <option value="Low">Low</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Category</span>
+        <input class="field-input" id="edit-category" type="text">
+      </label>
+      <label class="field">
+        <span class="field-label">Remind</span>
+        <input class="field-input" id="edit-reminder" type="text" placeholder="YYYY-MM-DD HH:MM" inputmode="numeric">
+      </label>
+      <label class="field">
+        <span class="field-label">Repeat</span>
+        <select class="field-input" id="edit-recurrence">
+          <option value="None">None</option>
+          <option value="Daily">Daily</option>
+          <option value="Weekly">Weekly</option>
+          <option value="Monthly">Monthly</option>
+        </select>
+      </label>
+    </div>
+    <p class="form-error" id="edit-error" role="alert" hidden></p>
+    <div class="edit-attachments">
+      <div class="edit-attachments-head">
+        <span class="field-label">Attachments</span>
+        <button class="btn btn-ghost btn-small" id="edit-attach" type="button">Attach a file</button>
+      </div>
+      <div class="edit-attachment-list" id="edit-attachment-list"></div>
+    </div>
+    <div class="edit-subtasks">
+      <span class="field-label">Sub-tasks</span>
+      <div class="subtask-list" id="edit-subtask-list"></div>
+      <div class="subtask-add">
+        <input class="field-input" id="edit-subtask-input" type="text" placeholder="Add a step...">
+        <button class="btn btn-ghost btn-small" id="edit-subtask-add" type="button">Add step</button>
+      </div>
+    </div>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" id="edit-cancel" type="button" value="cancel">Cancel</button>
+      <button class="btn btn-primary" id="edit-save" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ Confirm dialog ============ -->
+<dialog class="confirm-dialog" id="confirm-dialog">
+  <form method="dialog" class="confirm-form">
+    <p id="confirm-text">Delete this task?</p>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" value="cancel" type="submit">Cancel</button>
+      <button class="btn btn-danger" id="confirm-yes" value="ok" type="submit">Delete</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
