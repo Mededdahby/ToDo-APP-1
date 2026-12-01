@@ -1148,20 +1148,251 @@ function renderPendingAttachments() {
   }
 }
 
+// --- quick-add parser (pure; also used by the node test harness) ---
+// Pulls date/time words out of typed text: "Call mom tomorrow 9am"
+// becomes { title: "Call mom", due: "2026-12-02",
+// reminder: "2026-12-02 09:00", priority: null }.
+// Pure: no DOM, no Tauri. "Today" is the local date at call time.
+// Rules: matching is case-insensitive and word-boundary aware, so
+// "tomorrow" inside "tomorrowland" never matches and "may" only
+// matches as a month next to a day number ("may 5"); the FIRST date
+// in the text wins; a time with no date means today; a time sets the
+// reminder to that time on the parsed date; if stripping leaves the
+// title empty, the whole text is the title and the date is ignored
+// (never drop a task, never error).
+function parseQuickAdd(text) {
+  const original = (text || "").trim();
+  if (!original) return { title: "", due: "", reminder: "", priority: null };
+  const lower = original.toLowerCase();
+
+  // --- local date helpers ---
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const fmtDate = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const addDays = (d, n) => { const c = new Date(d); c.setDate(c.getDate() + n); return c; };
+  const isRealDate = (y, m, day) => {
+    if (m < 1 || m > 12 || day < 1 || day > 31) return false;
+    const d = new Date(y, m - 1, day);
+    return d.getFullYear() === y && d.getMonth() === m - 1 && d.getDate() === day;
+  };
+  const nextMonthDate = (d) => {
+    const ty = d.getFullYear() + Math.floor((d.getMonth() + 1) / 12);
+    const tm = (d.getMonth() + 1) % 12;
+    const last = new Date(ty, tm + 1, 0).getDate();
+    return new Date(ty, tm, Math.min(d.getDate(), last));
+  };
+  const nextWeekdayDate = (d, target) => {
+    let diff = (target - d.getDay() + 7) % 7;
+    if (diff === 0) diff = 7; // today IS that weekday -> next week
+    return addDays(d, diff);
+  };
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  // Month names: English and French, short and full, with and
+  // without accents. A month only ever matches next to a day number.
+  const MONTHS = {
+    jan: 0, january: 0, janv: 0, janvier: 0,
+    feb: 1, february: 1, "févr": 1, fevr: 1, "février": 1, fevrier: 1,
+    mar: 2, march: 2, mars: 2,
+    apr: 3, april: 3, avr: 3, avril: 3,
+    may: 4, mai: 4,
+    jun: 5, june: 5, juin: 5,
+    jul: 6, july: 6, juil: 6, juillet: 6,
+    aug: 7, august: 7, "août": 7, aout: 7,
+    sep: 8, sept: 8, september: 8, septembre: 8,
+    oct: 9, october: 9, octobre: 9,
+    nov: 10, november: 10, novembre: 10,
+    dec: 11, december: 11, "déc": 11, "décembre": 11, decembre: 11,
+  };
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const monthAlt = Object.keys(MONTHS)
+    .sort((a, b) => b.length - a.length)
+    .map(escRe)
+    .join("|");
+  const WEEKDAYS = {
+    sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6,
+    dimanche: 0, lundi: 1, mardi: 2, mercredi: 3, jeudi: 4, vendredi: 5, samedi: 6,
+  };
+  const weekdayAlt = Object.keys(WEEKDAYS)
+    .sort((a, b) => b.length - a.length)
+    .join("|");
+  const TIME_OF_DAY = { morning: [9, 0], afternoon: [14, 0], evening: [18, 0], night: [21, 0] };
+
+  // --- collect date candidates (first in the text wins) ---
+  const dateCands = [];
+  const pushDate = (date, start, end) => { if (date) dateCands.push({ date, start, end }); };
+  let m;
+  const isoRe = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+  while ((m = isoRe.exec(lower))) {
+    const y = +m[1], mo = +m[2], d = +m[3];
+    if (isRealDate(y, mo, d)) pushDate(new Date(y, mo - 1, d), m.index, m.index + m[0].length);
+  }
+  const slashRe = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g;
+  while ((m = slashRe.exec(lower))) {
+    const d = +m[1], mo = +m[2];
+    let y = today.getFullYear();
+    if (m[3]) { y = +m[3]; if (m[3].length === 2) y += 2000; }
+    if (isRealDate(y, mo, d)) pushDate(new Date(y, mo - 1, d), m.index, m.index + m[0].length);
+  }
+  const dayMonthRe = new RegExp(`\\b(\\d{1,2})\\s+(${monthAlt})(?:\\s*,?\\s*(\\d{4}))?\\b`, "g");
+  while ((m = dayMonthRe.exec(lower))) {
+    const d = +m[1], mo = MONTHS[m[2]];
+    const y = m[3] ? +m[3] : today.getFullYear();
+    if (isRealDate(y, mo + 1, d)) pushDate(new Date(y, mo, d), m.index, m.index + m[0].length);
+  }
+  const monthDayRe = new RegExp(`\\b(${monthAlt})\\s+(\\d{1,2})(?:\\s*,?\\s*(\\d{4}))?\\b`, "g");
+  while ((m = monthDayRe.exec(lower))) {
+    const mo = MONTHS[m[1]], d = +m[2];
+    const y = m[3] ? +m[3] : today.getFullYear();
+    if (isRealDate(y, mo + 1, d)) pushDate(new Date(y, mo, d), m.index, m.index + m[0].length);
+  }
+  const relRes = [
+    [/\bnext\s+week\b/g, () => addDays(today, 7)],
+    [/\bnext\s+month\b/g, () => nextMonthDate(today)],
+    [/\bin\s+(\d{1,2})\s+days?\b/g, (mm) => addDays(today, +mm[1])],
+    [/\btomorrow\b/g, () => addDays(today, 1)],
+    [/\bdemain\b/g, () => addDays(today, 1)],
+    [/\btoday\b/g, () => today],
+    [/\btonight\b/g, () => today],
+    [/\baujourd['\u2019]hui\b/g, () => today],
+  ];
+  for (const [re, fn] of relRes) {
+    while ((m = re.exec(lower))) pushDate(fn(m), m.index, m.index + m[0].length);
+  }
+  const weekdayRe = new RegExp(`\\b(${weekdayAlt})\\b`, "g");
+  while ((m = weekdayRe.exec(lower))) {
+    pushDate(nextWeekdayDate(today, WEEKDAYS[m[1]]), m.index, m.index + m[0].length);
+  }
+  dateCands.sort((a, b) => a.start - b.start);
+  const chosenDate = dateCands[0] || null;
+
+  // --- collect time candidates (first in the text wins) ---
+  const timeCands = [];
+  const pushTime = (h, mm, start, end) => {
+    if (h >= 0 && h <= 23 && mm >= 0 && mm <= 59) timeCands.push({ h, m: mm, start, end });
+  };
+  const to12 = (h, ap) => (ap === "am" ? (h === 12 ? 0 : h) : (h === 12 ? 12 : h + 12));
+  const colonRe = /\b(\d{1,2}):(\d{2})\s*(am|pm)?\b/g;
+  while ((m = colonRe.exec(lower))) {
+    const h = +m[1], mm = +m[2], ap = m[3];
+    if (ap) { if (h >= 1 && h <= 12) pushTime(to12(h, ap), mm, m.index, m.index + m[0].length); }
+    else pushTime(h, mm, m.index, m.index + m[0].length);
+  }
+  const hRe = /\b(\d{1,2})h(\d{2})?\b/g;
+  while ((m = hRe.exec(lower))) {
+    pushTime(+m[1], m[2] ? +m[2] : 0, m.index, m.index + m[0].length);
+  }
+  const ampmRe = /\b(\d{1,2})\s*(am|pm)\b/g;
+  while ((m = ampmRe.exec(lower))) {
+    const h = +m[1];
+    if (h >= 1 && h <= 12) pushTime(to12(h, m[2]), 0, m.index, m.index + m[0].length);
+  }
+  const todRe = /\b(morning|afternoon|evening|night)\b/g;
+  while ((m = todRe.exec(lower))) {
+    const [h, mm] = TIME_OF_DAY[m[1]];
+    pushTime(h, mm, m.index, m.index + m[0].length);
+  }
+  timeCands.sort((a, b) => a.start - b.start);
+  const chosenTime = timeCands[0] || null;
+
+  // --- priority word (first wins) ---
+  const prioRe = /\b(urgent|important|low|later)\b/g;
+  let chosenPrio = null;
+  if ((m = prioRe.exec(lower))) {
+    chosenPrio = {
+      value: m[1] === "urgent" || m[1] === "important" ? "High" : "Low",
+      start: m.index,
+      end: m.index + m[0].length,
+    };
+  }
+
+  // --- build the result ---
+  let dueDate = chosenDate ? chosenDate.date : null;
+  if (!dueDate && chosenTime) dueDate = today; // a time with no date means today
+  const due = dueDate ? fmtDate(dueDate) : "";
+  const reminder = chosenTime
+    ? `${fmtDate(dueDate)} ${pad2(chosenTime.h)}:${pad2(chosenTime.m)}`
+    : "";
+  const priority = chosenPrio ? chosenPrio.value : null;
+
+  // --- strip the matched words from the title ---
+  const spans = [];
+  if (chosenDate) {
+    // Also strip a "this"/"next" directly before the date
+    // ("this Friday", "next Friday").
+    let start = chosenDate.start;
+    const before = lower.slice(0, start).replace(/\s+$/, "");
+    const w = before.match(/\b(this|next)$/);
+    if (w) start = before.length - w[1].length;
+    spans.push([start, chosenDate.end]);
+  }
+  if (chosenTime) spans.push([chosenTime.start, chosenTime.end]);
+  if (chosenPrio) spans.push([chosenPrio.start, chosenPrio.end]);
+  spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const kept = [];
+  for (const s of spans) {
+    if (kept.length && s[0] < kept[kept.length - 1][1]) continue; // overlaps the previous span
+    kept.push(s);
+  }
+  let title = "";
+  let pos = 0;
+  for (const [s, e] of kept) { title += original.slice(pos, s); pos = e; }
+  title += original.slice(pos);
+  title = title
+    .replace(/\s+/g, " ")
+    .replace(/,\s*,/g, ",")
+    .replace(/^[\s,.]+/, "")
+    .replace(/[\s,.]+$/, "");
+  if (!title) return { title: original, due: "", reminder: "", priority: null };
+  return { title, due, reminder, priority };
+}
+// --- end quick-add parser ---
+
+// A short label for a due date in the quick-add preview.
+function quickDueLabel(due) {
+  if (!due) return "";
+  if (due === todayStr()) return "today";
+  if (due === dateOffset(1)) return "tomorrow";
+  return fmtDay(due);
+}
+
+// The live hint under the add bar: what the quick-add parser
+// understood ("→ Due tomorrow · Reminder 09:00"). Only shown when
+// the parser found a date, a time or a priority word.
+function updateQuickPreview() {
+  const el = $("quick-preview");
+  if (!el) return;
+  const parsed = parseQuickAdd($("new-title").value);
+  const parts = [];
+  if (parsed.due) parts.push("Due " + quickDueLabel(parsed.due));
+  if (parsed.reminder) parts.push("Reminder " + parsed.reminder.slice(11));
+  if (parsed.priority) parts.push(parsed.priority + " priority");
+  if (!parts.length) { el.hidden = true; el.textContent = ""; return; }
+  el.hidden = false;
+  el.textContent = "→ " + parts.join(" · ");
+}
+
 async function submitAdd(e) {
   e.preventDefault();
-  const title = $("new-title").value;
+  const rawTitle = $("new-title").value;
+  const parsed = parseQuickAdd(rawTitle);
   const category = $("new-category").value === "__custom"
     ? $("new-custom-category").value
     : $("new-category").value;
   const estVal = $("new-estimate").value;
+  // Hand-set values win over parsed words: the Due/Reminder fields
+  // hold the user's deliberate choice (set in Details or with a
+  // quick button). The title still gets the date words stripped.
+  const handDue = $("new-due").value.trim();
+  const handReminder = $("new-reminder").value.trim();
   const input = {
-    title,
-    due: $("new-due").value,
-    priority: $("new-priority").value,
+    title: parsed.title,
+    due: handDue || parsed.due,
+    priority: parsed.priority || $("new-priority").value,
     category,
     description: $("new-description").value,
-    reminder: pickerToSpace($("new-reminder").value),
+    reminder: handReminder ? pickerToSpace(handReminder) : parsed.reminder,
     recurrence: $("new-recurrence").value,
     // The select holds "" for "No estimate"; the backend takes null.
     estimateMinutes: estVal === "" ? null : Number(estVal),
@@ -1180,6 +1411,7 @@ async function submitAdd(e) {
     renderPendingAttachments();
     showError($("add-error"), null);
     showError($("add-date-error"), null);
+    updateQuickPreview();
     $("new-title").focus();
     render();
   } catch (err) {
@@ -1611,7 +1843,10 @@ function init() {
     details.hidden = !open;
     $("btn-details").setAttribute("aria-expanded", String(open));
   });
-  $("new-title").addEventListener("input", () => showError($("add-error"), null));
+  $("new-title").addEventListener("input", () => {
+    showError($("add-error"), null);
+    updateQuickPreview();
+  });
   $("new-due").addEventListener("input", () => { showError($("add-date-error"), null); showError($("add-error"), null); });
   $("new-reminder").addEventListener("input", () => { showError($("add-date-error"), null); showError($("add-error"), null); });
   // Quick due dates: Today / Tomorrow / Next week (both the quick row

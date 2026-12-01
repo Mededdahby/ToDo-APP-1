@@ -206,6 +206,7 @@ code {
 }
 .quick button:hover { border-color: var(--accent); color: var(--accent); }
 .quick button.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.quick-preview { margin: 0; font-size: 13px; color: var(--muted); }
 .add-pending { display: flex; flex-wrap: wrap; gap: 6px; }
 .pending-chip {
   display: inline-flex; align-items: center; gap: 6px;
