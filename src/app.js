@@ -168,6 +168,81 @@ function nextUp(excludeIndex) {
   return sortedByPriorityThenDue(any)[0] || null;
 }
 
+// ---------- Streaks & stats ----------
+// A task counts toward a day only if its completed_at equals that
+// day. Tasks done before this field existed have completed_at null
+// and count toward no day — they are not silently counted as today.
+function completionCounts() {
+  const counts = {};
+  for (const t of tasks) {
+    if (t.done && t.completed_at) {
+      counts[t.completed_at] = (counts[t.completed_at] || 0) + 1;
+    }
+  }
+  return counts;
+}
+// The last 7 days, oldest first: { date, label, count }.
+function weekCounts() {
+  const counts = completionCounts();
+  const out = [];
+  for (let i = 6; i >= 0; i--) {
+    const ds = dateOffset(-i);
+    // Noon avoids DST edges when finding the weekday.
+    const weekday = new Date(ds + "T12:00:00").getDay();
+    out.push({ date: ds, label: "SMTWTFS"[weekday], count: counts[ds] || 0 });
+  }
+  return out;
+}
+// Consecutive days with at least one completion, ending today — or
+// yesterday, if nothing is done yet today (the streak is still alive).
+function computeStreak() {
+  const counts = completionCounts();
+  let cursor = counts[todayStr()] ? 0 : (counts[dateOffset(-1)] ? -1 : null);
+  if (cursor === null) return 0;
+  let streak = 0;
+  while (counts[dateOffset(cursor)]) { streak++; cursor--; }
+  return streak;
+}
+function renderStats() {
+  const counts = completionCounts();
+  let doneWeek = 0;
+  for (let i = 0; i < 7; i++) doneWeek += counts[dateOffset(-i)] || 0;
+  const streak = computeStreak();
+
+  const line = $("streak-line");
+  line.innerHTML = "";
+  if (streak > 0) {
+    line.appendChild(document.createTextNode("🔥 "));
+    const b = document.createElement("b");
+    b.textContent = `${streak}-day streak`;
+    line.appendChild(b);
+    line.appendChild(document.createTextNode(" — keep it going."));
+  } else {
+    line.textContent = "No streak yet — finish one task today.";
+  }
+
+  const week = weekCounts();
+  const max = Math.max(1, ...week.map((w) => w.count));
+  const chart = $("week-chart");
+  chart.innerHTML = "";
+  week.forEach((w, i) => {
+    const col = document.createElement("div");
+    col.className = "week-col";
+    const bar = document.createElement("div");
+    bar.className = "week-bar" + (i === week.length - 1 ? " today" : "");
+    // A 0 day is a flat baseline, not a missing bar.
+    bar.style.height = Math.max(3, Math.round((w.count / max) * 26)) + "px";
+    bar.title = `${w.count} done · ${fmtDay(w.date)}`;
+    col.appendChild(bar);
+    const lab = document.createElement("div");
+    lab.className = "week-lbl";
+    lab.textContent = w.label;
+    col.appendChild(lab);
+    chart.appendChild(col);
+  });
+  $("week-cap").textContent = `Done this week: ${doneWeek}`;
+}
+
 // ---------- Theme ----------
 // The system theme is a nice-to-have: never let it break the whole
 // page if the webview does not offer matchMedia.
@@ -252,6 +327,7 @@ function render() {
 
   renderSideLists();
   renderRing();
+  renderStats();
   renderHeader();
   renderActiveView();
   if (focusIndex !== null) renderFocus();
@@ -1228,6 +1304,11 @@ async function saveEdit(e) {
     reminder_fired: old.reminder_fired,
     recurrence: $("edit-recurrence").value,
     subtasks: editSubtasks,
+    // Carry the completion date through, like done: the Edit dialog
+    // does not change it, and dropping it would re-stamp an old
+    // completion as today. (The backend still stamps a done task
+    // that arrives with no date.)
+    completed_at: old.completed_at || null,
   };
   try {
     tasks = await invoke("update_task", { index: editIndex, task });
@@ -1276,11 +1357,10 @@ function setView(name) {
 // ---------- Mock backend (plain browser only) ----------
 function mockStore() {
   if (window.__mock) return window.__mock;
-  const d = (offset) => {
-    const dt = new Date();
-    dt.setDate(dt.getDate() + offset);
-    return dt.toISOString().slice(0, 10);
-  };
+  // Local dates ("YYYY-MM-DD", N days from today) — the same basis
+  // the page's todayStr()/dateOffset() use, so due dates and
+  // completion dates line up with the stats.
+  const d = (offset) => dateOffset(offset);
   window.__mock = {
     tasks: [
       {
@@ -1289,6 +1369,7 @@ function mockStore() {
         description: "15 minutes, decision-support first: the dashboard is the cockpit. Keep the payroll numbers from November (brute 31 700, nette 26 928,09) on one slide.",
         attachments: [{ stored_name: "deck-notes-1.png", original_name: "deck-notes.png" }],
         reminder: null, reminder_fired: false, recurrence: "None",
+        completed_at: null,
         subtasks: [
           { title: "Outline: problem, decision-support, demo", done: true },
           { title: "Payroll slide with the November figures", done: false },
@@ -1300,6 +1381,7 @@ function mockStore() {
         done: false, due: d(0), priority: "Medium", category: "Work",
         description: "BD vs SGBD, the 7 functions, Sara's file-based example. The trap: WHERE never filters an aggregate.",
         attachments: [], reminder: null, reminder_fired: false, recurrence: "None",
+        completed_at: null,
         subtasks: [],
       },
       {
@@ -1307,6 +1389,7 @@ function mockStore() {
         done: false, due: d(0), priority: "Low", category: "Personal",
         description: "Use the green can.",
         attachments: [], reminder: d(0) + "T08:00:00", reminder_fired: false, recurrence: "Daily",
+        completed_at: null,
         subtasks: [{ title: "Balcony", done: false }],
       },
       {
@@ -1314,6 +1397,8 @@ function mockStore() {
         done: true, due: null, priority: "Low", category: "Personal",
         description: "", attachments: [], reminder: null, reminder_fired: false,
         recurrence: "None", subtasks: [],
+        // Finished today, so the stats have something to show.
+        completed_at: d(0),
       },
     ],
     settings: {
@@ -1352,13 +1437,19 @@ async function mockInvoke(cmd, args) {
         })),
         reminder: inp.reminder.trim() ? inp.reminder.trim().replace(" ", "T") + ":00" : null,
         reminder_fired: false, recurrence: inp.recurrence, subtasks: [],
+        completed_at: null,
       };
       m.tasks.push(task);
       return ok(m.tasks);
     }
     case "update_task": {
       if (!args.task.title.trim()) fail("Type a task name first.");
-      m.tasks[args.index] = args.task;
+      // Same rule as the Rust backend: a done task with no date was
+      // finished today; a task that is not done has no date.
+      const t = args.task;
+      if (t.done && !t.completed_at) t.completed_at = todayStr();
+      else if (!t.done) t.completed_at = null;
+      m.tasks[args.index] = t;
       return ok(m.tasks);
     }
     case "delete_task":
@@ -1367,10 +1458,15 @@ async function mockInvoke(cmd, args) {
     case "toggle_task": {
       const t = m.tasks[args.index];
       t.done = !t.done;
+      // Stamp the day it was finished; unticking clears the stamp.
+      if (t.done) t.completed_at = todayStr();
+      else t.completed_at = null;
       if (t.done && t.recurrence !== "None") {
         const next = JSON.parse(JSON.stringify(t));
         next.done = false;
         next.reminder_fired = false;
+        // The new occurrence has not been done yet.
+        next.completed_at = null;
         next.subtasks = next.subtasks.map((s) => ({ title: s.title, done: false }));
         const base = next.due ? new Date(next.due + "T12:00:00") : new Date();
         if (next.recurrence === "Daily") base.setDate(base.getDate() + 1);

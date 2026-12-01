@@ -126,6 +126,14 @@ code {
 .ring-num { font-size: 21px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .ring-lbl { font-size: 12.5px; color: var(--sidebar-muted); line-height: 1.35; }
 .ring-lbl b { color: var(--sidebar-ink); font-weight: 700; }
+.streak-line { font-size: 12.5px; color: var(--sidebar-muted); margin-top: 12px; line-height: 1.4; }
+.streak-line b { color: #f5b83d; font-weight: 700; }
+.week-chart { display: flex; align-items: flex-end; gap: 5px; height: 42px; margin-top: 10px; }
+.week-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; }
+.week-bar { width: 100%; max-width: 18px; min-height: 3px; border-radius: 3px 3px 0 0; background: rgba(255, 255, 255, .22); }
+.week-bar.today { background: var(--accent); }
+.week-lbl { font-size: 10px; line-height: 1; color: var(--sidebar-muted); }
+.week-cap { font-size: 12px; color: var(--sidebar-muted); margin-top: 6px; font-variant-numeric: tabular-nums; }
 .side-settings { margin-top: 12px; }
 
 /* ---------- Main ---------- */

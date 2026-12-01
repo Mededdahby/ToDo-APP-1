@@ -322,6 +322,12 @@ pub struct Task {
     pub recurrence: Recurrence,
     #[serde(default)]
     pub subtasks: Vec<SubTask>,
+    // The day the task was completed, as a local date. Set when the
+    // task is ticked done, cleared when it is unticked. Tasks that
+    // were completed before this field existed have None here — they
+    // count toward no day in the streaks and stats.
+    #[serde(default)]
+    pub completed_at: Option<NaiveDate>,
 }
 
 #[allow(dead_code)]
@@ -346,6 +352,19 @@ impl Task {
             reminder_fired: false,
             recurrence,
             subtasks: Vec::new(),
+            completed_at: None,
+        }
+    }
+
+    // Tick the task done (or back to not done), and stamp the day it
+    // was completed. Unticking clears the stamp, so a task only ever
+    // counts toward the day it was actually finished on.
+    pub fn toggle_done(&mut self, today: NaiveDate) {
+        self.done = !self.done;
+        if self.done {
+            self.completed_at = Some(today);
+        } else {
+            self.completed_at = None;
         }
     }
 
@@ -366,8 +385,9 @@ impl Task {
     // The next occurrence of this task, for when it is ticked done.
     // Returns None when the task does not repeat. The new task is a
     // fresh copy: not done, due date moved forward by one interval,
-    // reminder moved forward the same way, sub-tasks reset to undone.
-    // The completed task itself is left as it is.
+    // reminder moved forward the same way, sub-tasks reset to undone,
+    // and no completion date (it has not been done yet). The
+    // completed task itself is left as it is.
     pub fn next_occurrence(&self, today: NaiveDate) -> Option<Task> {
         if self.recurrence == Recurrence::None {
             return None;
@@ -398,6 +418,8 @@ impl Task {
                 .iter()
                 .map(|s| SubTask::new(s.title.clone()))
                 .collect(),
+            // Not done yet, so no completion date.
+            completed_at: None,
         })
     }
 }
@@ -539,6 +561,8 @@ mod tests {
         assert!(!tasks[0].reminder_fired);
         assert_eq!(tasks[0].recurrence, Recurrence::None);
         assert!(tasks[0].subtasks.is_empty());
+        // A v1 file has no completion date either.
+        assert_eq!(tasks[0].completed_at, None);
         assert!(tasks[1].done);
     }
 
@@ -802,6 +826,68 @@ mod tests {
         task.subtasks[0].done = true;
         task.subtasks[2].done = true;
         assert_eq!(task.subtask_progress(), (2, 3));
+    }
+
+    #[test]
+    fn completed_at_round_trips() {
+        // A task saved without the field loads with no completion date.
+        let tasks: Vec<Task> =
+            serde_json::from_str(r#"[{"title": "Old task", "done": true}]"#).unwrap();
+        assert_eq!(tasks[0].completed_at, None);
+
+        // One saved with the field keeps it through a round trip.
+        let day = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let json = r#"[{"title": "Done task", "done": true, "completed_at": "2026-12-01"}]"#;
+        let tasks: Vec<Task> = serde_json::from_str(json).unwrap();
+        assert_eq!(tasks[0].completed_at, Some(day));
+        let back: Vec<Task> =
+            serde_json::from_str(&serde_json::to_string(&tasks).unwrap()).unwrap();
+        assert_eq!(back[0].completed_at, Some(day));
+    }
+
+    #[test]
+    fn toggle_done_stamps_and_clears_completed_at() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let mut task = Task::new(
+            "Buy milk".to_string(),
+            None,
+            Priority::Low,
+            "Personal".to_string(),
+            None,
+            Recurrence::None,
+        );
+        assert!(!task.done);
+        assert_eq!(task.completed_at, None);
+        // Ticking it done stamps today.
+        task.toggle_done(today);
+        assert!(task.done);
+        assert_eq!(task.completed_at, Some(today));
+        // Unticking clears the stamp again.
+        task.toggle_done(today);
+        assert!(!task.done);
+        assert_eq!(task.completed_at, None);
+    }
+
+    #[test]
+    fn next_occurrence_clears_completed_at() {
+        let today = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+        let mut task = Task::new(
+            "Water the plants".to_string(),
+            Some(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            Priority::Low,
+            "Personal".to_string(),
+            None,
+            Recurrence::Daily,
+        );
+        // The completed task is stamped today.
+        task.toggle_done(today);
+        assert_eq!(task.completed_at, Some(today));
+        // Its next occurrence starts fresh: not done, no stamp.
+        let next = task.next_occurrence(today).unwrap();
+        assert!(!next.done);
+        assert_eq!(next.completed_at, None);
+        // And the completed task keeps its stamp.
+        assert_eq!(task.completed_at, Some(today));
     }
 
     #[test]

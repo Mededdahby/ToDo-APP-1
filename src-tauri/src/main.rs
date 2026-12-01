@@ -146,6 +146,13 @@ fn update_task(
     if task.reminder != state.tasks[index].reminder {
         task.reminder_fired = false;
     }
+    // Keep the completion date honest: a done task with no date was
+    // finished today; a task that is not done has no completion date.
+    if task.done && task.completed_at.is_none() {
+        task.completed_at = Some(task::today());
+    } else if !task.done {
+        task.completed_at = None;
+    }
     state.tasks[index] = task;
     state.save_tasks();
     Ok(state.tasks.clone())
@@ -171,7 +178,7 @@ fn toggle_task(state: State<'_, SharedState>, index: usize) -> Result<Vec<Task>,
         return Err("That task is no longer there.".to_string());
     }
     let today = task::today();
-    state.tasks[index].done = !state.tasks[index].done;
+    state.tasks[index].toggle_done(today);
     if state.tasks[index].done {
         if let Some(next) = state.tasks[index].next_occurrence(today) {
             state.tasks.push(next);
