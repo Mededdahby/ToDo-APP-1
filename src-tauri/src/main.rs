@@ -11,10 +11,11 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use task::{
-    export_tasks, load_settings, load_tasks, parse_due_date, parse_reminder, save_settings,
-    save_tasks, store_attachment, Attachment, Priority, Recurrence, Settings, Task,
+    export_tasks as export_tasks_to_file, load_settings, load_tasks, parse_due_date,
+    parse_reminder, save_settings as save_settings_to_disk, save_tasks, store_attachment, Priority,
+    Recurrence, Settings, Task,
 };
-use tauri::{Manager, State};
+use tauri::State;
 
 // The tasks and settings, held behind a lock. The web page never
 // touches the files directly — it goes through the commands below.
@@ -339,14 +340,14 @@ fn attachment_thumbnail(stored_name: String) -> Result<String, String> {
 fn save_settings(state: State<'_, SharedState>, settings: Settings) -> Result<(), String> {
     let mut state = state.lock().unwrap();
     state.settings = settings;
-    save_settings(&state.settings);
+    save_settings_to_disk(&state.settings);
     Ok(())
 }
 
 #[tauri::command]
 fn export_tasks(state: State<'_, SharedState>) -> Result<String, String> {
     let state = state.lock().unwrap();
-    export_tasks(&state.tasks)
+    export_tasks_to_file(&state.tasks)
         .map(|p| p.to_string_lossy().to_string())
         .ok_or_else(|| "Could not write the export file.".to_string())
 }
