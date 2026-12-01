@@ -141,8 +141,7 @@ cp packaging/todo-app.desktop ~/.local/share/applications/
 cp packaging/todo-app.svg ~/.local/share/icons/hicolor/scalable/apps/todo-app.svg
 ```
 
-The launcher runs `/home/youss/.local/bin/todo-app`. If your username
-is not `youss`, edit the `Exec=` line in the `.desktop` file to match.
+The launcher runs the binary from `~/.local/bin/todo-app`, so it works whatever your username is.
 
 ## License
 

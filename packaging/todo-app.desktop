@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=To Do
-Exec=/home/youss/.local/bin/todo-app
+Exec=sh -c 'exec "$HOME/.local/bin/todo-app"'
 Icon=todo-app
 Terminal=false
 Type=Application
