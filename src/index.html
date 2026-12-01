@@ -39,15 +39,15 @@
         </div>
         <div class="add-pending" id="pending-attachments" hidden></div>
         <p class="form-error" id="add-error" role="alert" hidden></p>
+        <label class="field add-desc">
+          <span class="field-label">Description</span>
+          <textarea class="field-input" id="new-description" rows="2" placeholder="Description (optional)..."></textarea>
+        </label>
         <button class="details-toggle" id="btn-details" type="button" aria-expanded="false">
-          <span class="details-toggle-label">Details — due, priority, category, reminder, repeat, description</span>
+          <span class="details-toggle-label">Details — due, priority, category, reminder, repeat</span>
           <span class="details-toggle-chevron" aria-hidden="true">▾</span>
         </button>
         <div class="add-details" id="add-details" hidden>
-          <label class="field">
-            <span class="field-label">Description</span>
-            <textarea class="field-input" id="new-description" rows="2" placeholder="Description (optional)..."></textarea>
-          </label>
           <div class="details-grid">
             <label class="field">
               <span class="field-label">Due</span>

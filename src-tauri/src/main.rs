@@ -58,8 +58,10 @@ struct DataPaths {
 // The fields of the add form, as the page sends them. Dates and
 // reminders arrive as text ("YYYY-MM-DD" / "YYYY-MM-DD HH:MM") and
 // are parsed here, so a bad date comes back as a plain error message
-// the page can show.
+// the page can show. The page sends camelCase (attachSources), so the
+// struct renames its snake_case fields to match.
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct NewTaskInput {
     title: String,
     due: String,

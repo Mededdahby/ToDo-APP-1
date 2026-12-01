@@ -12,10 +12,11 @@ Settings. About lives inside Settings.
 
 ## Tasks
 
-Adding a task is simple: type a name and press Add. The details —
-due date, priority, category, reminder, repeat, description,
-attachments — live behind the "Details" link under the name field, so
-the form stays out of the way and the task list is always visible.
+Adding a task is simple: type a name, add a description if you want,
+and press Add. The description field is always there under the name.
+The rest — due date, priority, category, reminder, repeat,
+attachments — live behind the "Details" link, so the form stays out
+of the way and the task list is always visible.
 
 - Add a task: name, optional description, optional attachments
 - Attachments: pick a photo or any file. Photos show as a small

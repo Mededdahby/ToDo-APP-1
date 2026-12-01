@@ -439,8 +439,14 @@ async function submitAdd(e) {
     render();
   } catch (err) {
     const msg = String(err);
-    if (msg.includes("name")) showError($("add-error"), msg);
-    else showError($("add-date-error"), msg);
+    // Show it where it can be seen: the always-visible error line,
+    // not the one inside the (possibly closed) Details panel.
+    showError($("add-error"), msg);
+    // If it is about a date, open Details so the date fields are visible.
+    if (!msg.toLowerCase().includes("name")) {
+      $("add-details").hidden = false;
+      $("btn-details").setAttribute("aria-expanded", "true");
+    }
   }
 }
 
@@ -814,8 +820,8 @@ function init() {
     $("btn-details").setAttribute("aria-expanded", String(open));
   });
   $("new-title").addEventListener("input", () => showError($("add-error"), null));
-  $("new-due").addEventListener("input", () => showError($("add-date-error"), null));
-  $("new-reminder").addEventListener("input", () => showError($("add-date-error"), null));
+  $("new-due").addEventListener("input", () => { showError($("add-date-error"), null); showError($("add-error"), null); });
+  $("new-reminder").addEventListener("input", () => { showError($("add-date-error"), null); showError($("add-error"), null); });
   // Quick due dates: Today / Tomorrow / Next week.
   document.querySelectorAll("[data-due-days]").forEach((btn) => {
     btn.addEventListener("click", () => {

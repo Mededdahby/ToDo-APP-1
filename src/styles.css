@@ -152,6 +152,7 @@ code {
 .details-toggle:hover { color: var(--accent-hover); }
 .details-toggle-chevron { font-size: 11px; transition: transform 0.15s ease; }
 .details-toggle[aria-expanded="true"] .details-toggle-chevron { transform: rotate(180deg); }
+.add-desc { margin-top: 10px; }
 .details-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .due-quick { display: flex; gap: 6px; margin-top: 2px; }
 .due-quick button {
