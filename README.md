@@ -95,7 +95,7 @@ libraries Tauri needs and the Tauri CLI:
 
 ```sh
 sudo pacman -S webkit2gtk-4.1 gtk3 base-devel
-cargo install tauri-cli --version "^2"
+cargo install tauri-cli --version 2
 ```
 
 Then, from the repo root:
