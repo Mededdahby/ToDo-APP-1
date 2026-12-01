@@ -44,7 +44,7 @@ let settings = {
   confirm_delete: true,
 };
 let dataPaths = { tasks: null, settings: null, attachments: null };
-let filter = "all"; // all | active | done
+let filter = "all"; // all | active | done (All view only)
 let searchText = "";
 let sortMode = "Priority"; // Priority | DueDate | Manual
 let categoryFilter = "All";
@@ -54,6 +54,12 @@ let editAttachments = []; // working copy while editing
 let editSubtasks = []; // working copy while editing
 let expandedDesc = new Set(); // task indices showing the full description
 let thumbnails = {}; // stored_name -> data URL (image attachments)
+let view = "today"; // today | upcoming | overdue | all | completed | settings
+let focusIndex = null; // index of the task in focus, or null
+let viewBeforeFocus = "today"; // view to return to when focus closes
+let lastShown = []; // { task, index } currently on screen (for thumbnails)
+let draggedCard = null; // card being dragged (for same-group drops)
+let draggedGroup = null; // its group container
 
 // ---------- Small helpers ----------
 function todayStr() {
@@ -103,6 +109,53 @@ function showError(el, msg) {
   el.hidden = false;
   el.textContent = msg;
 }
+function greeting() {
+  const h = new Date().getHours();
+  if (h >= 5 && h < 12) return "Good morning";
+  if (h >= 12 && h < 18) return "Good afternoon";
+  if (h >= 18 && h < 23) return "Good evening";
+  return "Good night";
+}
+// One stable colour per category, for the sidebar list dots.
+const CAT_COLORS = ["#0f766e", "#d9930d", "#7c6bb3", "#2f9e57", "#3b82c4", "#c4537a"];
+function catColor(name) {
+  let h = 0;
+  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return CAT_COLORS[h % CAT_COLORS.length];
+}
+
+// ---------- Task groups (smart views) ----------
+// "Today" means: due today or overdue. Overdue is a subset of it.
+function isOverdue(t) { return !t.done && !!t.due && t.due < todayStr(); }
+function isDueToday(t) { return !!t.due && t.due === todayStr(); }
+function isUpcoming(t) { return !t.done && !!t.due && t.due > todayStr(); }
+function allIndexed() { return tasks.map((task, index) => ({ task, index })); }
+function todayScope() {
+  return allIndexed().filter(({ task }) => task.due && task.due <= todayStr());
+}
+function sortedByPriorityThenDue(list) {
+  return [...list].sort((a, b) => {
+    const r = priorityRank(a.task.priority) - priorityRank(b.task.priority);
+    if (r !== 0) return r;
+    const da = a.task.due || "9999-99-99", db = b.task.due || "9999-99-99";
+    return da < db ? -1 : da > db ? 1 : 0;
+  });
+}
+// The single most important task right now: highest priority among the
+// not-done tasks that are overdue or due today.
+function bigOne() {
+  const cands = allIndexed().filter(({ task }) => !task.done && task.due && task.due <= todayStr());
+  return sortedByPriorityThenDue(cands)[0] || null;
+}
+// The next task after the focused one, for the "Next up" line.
+function nextUp(excludeIndex) {
+  const cands = allIndexed().filter(({ task, index }) =>
+    !task.done && index !== excludeIndex && task.due && task.due <= todayStr());
+  const sorted = sortedByPriorityThenDue(cands);
+  if (sorted.length) return sorted[0];
+  const any = allIndexed().filter(({ task, index }) => !task.done && index !== excludeIndex);
+  return sortedByPriorityThenDue(any)[0] || null;
+}
 
 // ---------- Theme ----------
 // The system theme is a nice-to-have: never let it break the whole
@@ -137,7 +190,7 @@ try {
 
 // ---------- Rendering ----------
 function visibleTasks() {
-  let list = tasks.map((t, i) => ({ task: t, index: i }));
+  let list = allIndexed();
   if (filter === "active") list = list.filter(({ task }) => !task.done);
   if (filter === "done") list = list.filter(({ task }) => task.done);
   if (categoryFilter !== "All") list = list.filter(({ task }) => task.category === categoryFilter);
@@ -149,14 +202,9 @@ function visibleTasks() {
     );
   }
   if (sortMode === "Priority") {
-    list.sort((a, b) => {
-      const r = priorityRank(a.task.priority) - priorityRank(b.task.priority);
-      if (r !== 0) return r;
-      const da = a.task.due || "9999-99-99", db = b.task.due || "9999-99-99";
-      return da < db ? -1 : da > db ? 1 : 0;
-    });
+    list = sortedByPriorityThenDue(list);
   } else if (sortMode === "DueDate") {
-    list.sort((a, b) => {
+    list = [...list].sort((a, b) => {
       const da = a.task.due || "9999-99-99", db = b.task.due || "9999-99-99";
       if (da !== db) return da < db ? -1 : 1;
       return priorityRank(a.task.priority) - priorityRank(b.task.priority);
@@ -170,10 +218,18 @@ function render() {
   const total = tasks.length;
   const active = tasks.filter((t) => !t.done).length;
   const done = total - active;
+  // Filter-tab counts (All view).
   $("count-all").textContent = total;
   $("count-active").textContent = active;
   $("count-done").textContent = done;
   $("footer-counts").textContent = `${active} remaining · ${done} done`;
+
+  // Sidebar counts.
+  $("side-count-today").textContent = tasks.filter(isDueToday).length;
+  $("side-count-upcoming").textContent = tasks.filter(isUpcoming).length;
+  $("side-count-overdue").textContent = tasks.filter(isOverdue).length;
+  $("side-count-all").textContent = total;
+  $("side-count-done").textContent = done;
 
   // Category filter options (from the tasks that exist).
   const cats = [...new Set(tasks.map((t) => t.category))].sort();
@@ -183,24 +239,334 @@ function render() {
   sel.value = cats.includes(current) ? current : "All";
   categoryFilter = sel.value;
 
+  renderSideLists();
+  renderRing();
+  renderHeader();
+  renderActiveView();
+  if (focusIndex !== null) renderFocus();
+  loadThumbnails(lastShown);
+}
+
+function renderSideLists() {
+  const box = $("side-lists");
+  box.innerHTML = "";
+  const counts = {};
+  for (const t of tasks) counts[t.category] = (counts[t.category] || 0) + 1;
+  const cats = Object.keys(counts).sort();
+  if (!cats.length) {
+    const p = document.createElement("p");
+    p.className = "side-empty";
+    p.textContent = "No lists yet.";
+    box.appendChild(p);
+    return;
+  }
+  for (const c of cats) {
+    const b = document.createElement("button");
+    b.className = "side-item" + (view === "all" && categoryFilter === c ? " active" : "");
+    b.type = "button";
+    const dot = document.createElement("span");
+    dot.className = "side-cat-dot";
+    dot.style.background = catColor(c);
+    b.appendChild(dot);
+    const lbl = document.createElement("span");
+    lbl.className = "lbl";
+    lbl.textContent = c;
+    b.appendChild(lbl);
+    const n = document.createElement("span");
+    n.className = "count";
+    n.textContent = counts[c];
+    b.appendChild(n);
+    b.addEventListener("click", () => {
+      categoryFilter = c;
+      setView("all");
+    });
+    box.appendChild(b);
+  }
+}
+
+// The "Today" ring: how much of what's due today (or overdue) is done.
+function renderRing() {
+  const scope = todayScope();
+  const doneN = scope.filter(({ task }) => task.done).length;
+  const total = scope.length;
+  const pct = total === 0 ? 0 : Math.round((doneN / total) * 100);
+  const C = 150.8; // 2 * PI * 24
+  $("ring-arc").style.strokeDashoffset = String(C * (1 - pct / 100));
+  $("ring-pct").textContent = pct + "%";
+  $("ring-num").textContent = `${doneN} of ${total}`;
+  $("ring-lbl").innerHTML = total === 0
+    ? "Nothing due today."
+    : `done today —<br><b>${total - doneN} to go.</b>`;
+}
+
+function renderHeader() {
+  const now = new Date();
+  $("head-date").textContent = now.toLocaleDateString("en-GB", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric",
+  }).toUpperCase();
+  const overdueN = tasks.filter(isOverdue).length;
+  const todayN = tasks.filter(isDueToday).length;
+  const upcomingN = tasks.filter(isUpcoming).length;
+  const total = tasks.length;
+  const done = tasks.filter((t) => t.done).length;
+  const head = $("head-title");
+  const sub = $("head-sub");
+  const prog = $("head-progress");
+  head.classList.remove("overdue-title");
+  if (view === "today") {
+    head.textContent = `${greeting()}, Youness.`;
+    if (overdueN === 0 && todayN === 0) {
+      sub.textContent = "Nothing due today — you're all clear.";
+    } else {
+      const big = bigOne();
+      let html = `You have <b>${todayN} task${todayN === 1 ? "" : "s"} today</b> and <b>${overdueN} overdue</b>.`;
+      if (big) {
+        const title = big.task.title.length > 48
+          ? big.task.title.slice(0, 48) + "…"
+          : big.task.title;
+        html += ` The big one is <b>${esc(title)}</b> — it goes first.`;
+      }
+      sub.innerHTML = html;
+    }
+    const scope = todayScope();
+    const doneN = scope.filter(({ task }) => task.done).length;
+    const scopeTotal = scope.length;
+    const pct = scopeTotal === 0 ? 0 : Math.round((doneN / scopeTotal) * 100);
+    prog.hidden = false;
+    $("head-progress-num").innerHTML = `${doneN}<span> / ${scopeTotal}</span>`;
+    $("head-progress-bar").style.width = pct + "%";
+    $("head-progress-cap").textContent = `${pct}% of today done`;
+  } else if (view === "upcoming") {
+    head.textContent = "Upcoming";
+    sub.textContent = upcomingN === 0
+      ? "Nothing scheduled after today."
+      : `${upcomingN} task${upcomingN === 1 ? "" : "s"} scheduled after today.`;
+    prog.hidden = true;
+  } else if (view === "overdue") {
+    head.textContent = "Overdue";
+    head.classList.add("overdue-title");
+    sub.textContent = overdueN === 0
+      ? "Nothing overdue — nice."
+      : `${overdueN} overdue task${overdueN === 1 ? "" : "s"} — oldest first.`;
+    prog.hidden = true;
+  } else if (view === "all") {
+    head.textContent = "All tasks";
+    sub.textContent = `${total} task${total === 1 ? "" : "s"} · ${done} done.`;
+    prog.hidden = true;
+  } else if (view === "completed") {
+    head.textContent = "Completed";
+    sub.textContent = done === 0
+      ? "Nothing completed yet."
+      : `${done} done task${done === 1 ? "" : "s"}.`;
+    prog.hidden = true;
+  }
+}
+
+function renderActiveView() {
+  $("view-today").hidden = view !== "today";
+  $("view-upcoming").hidden = view !== "upcoming";
+  $("view-overdue").hidden = view !== "overdue";
+  $("view-all").hidden = view !== "all";
+  $("view-completed").hidden = view !== "completed";
+  $("view-tasks-shell").hidden = view === "settings";
+  $("view-settings").hidden = view !== "settings";
+  lastShown = [];
+  if (view === "today") renderToday();
+  else if (view === "upcoming") renderUpcoming();
+  else if (view === "overdue") renderOverdue();
+  else if (view === "all") renderAll();
+  else if (view === "completed") renderCompleted();
+  else if (view === "settings") renderSettings();
+}
+
+function emptyNote(text) {
+  const p = document.createElement("p");
+  p.className = "empty-note";
+  p.textContent = text;
+  return p;
+}
+
+// One group: a heading row + a stack of cards.
+function groupSection(title, countText, isOverdueGroup, items, withFocusBtn) {
+  const sec = document.createElement("section");
+  sec.className = "group";
+  const head = document.createElement("div");
+  head.className = "group-head" + (isOverdueGroup ? " overdue" : "");
+  const h = document.createElement("h2");
+  h.textContent = title;
+  head.appendChild(h);
+  const n = document.createElement("span");
+  n.className = "n";
+  n.textContent = countText;
+  head.appendChild(n);
+  const spacer = document.createElement("span");
+  spacer.className = "spacer";
+  head.appendChild(spacer);
+  if (withFocusBtn && items.length) {
+    const fb = document.createElement("button");
+    fb.className = "focus-btn";
+    fb.type = "button";
+    fb.textContent = "▶ Focus this one";
+    fb.addEventListener("click", () => openFocus(items[0].index));
+    head.appendChild(fb);
+  }
+  sec.appendChild(head);
+  const cards = document.createElement("div");
+  cards.className = "cards";
+  for (const { task, index } of items) {
+    cards.appendChild(taskCard(task, index));
+    lastShown.push({ task, index });
+  }
+  sec.appendChild(cards);
+  return sec;
+}
+
+function renderToday() {
+  const box = $("view-today");
+  box.innerHTML = "";
+  const overdue = allIndexed().filter(({ task }) => isOverdue(task));
+  const today = allIndexed().filter(({ task }) => isDueToday(task));
+  const upcoming = allIndexed().filter(({ task }) => isUpcoming(task));
+  const noDue = allIndexed().filter(({ task }) => !task.due);
+  if (overdue.length) {
+    box.appendChild(groupSection("Overdue", `${overdue.length} task${overdue.length === 1 ? "" : "s"}`, true, sortedByPriorityThenDue(overdue), true));
+  }
+  const doneToday = today.filter(({ task }) => task.done).length;
+  box.appendChild(groupSection(
+    "Today",
+    `${today.length} task${today.length === 1 ? "" : "s"} · ${doneToday} done`,
+    false, sortedByPriorityThenDue(today), false));
+  if (upcoming.length) {
+    box.appendChild(groupSection("Upcoming", `${upcoming.length} task${upcoming.length === 1 ? "" : "s"}`, false, sortedByPriorityThenDue(upcoming), false));
+  }
+  if (noDue.length) {
+    box.appendChild(groupSection("No due date", `${noDue.length} task${noDue.length === 1 ? "" : "s"}`, false, sortedByPriorityThenDue(noDue), false));
+  }
+  if (!overdue.length && !today.length && !upcoming.length && !noDue.length) {
+    box.appendChild(emptyNote("Nothing due — add a task above and it will show up here."));
+  }
+}
+
+function renderUpcoming() {
+  const box = $("view-upcoming");
+  box.innerHTML = "";
+  const list = allIndexed().filter(({ task }) => isUpcoming(task));
+  if (!list.length) {
+    box.appendChild(emptyNote("Nothing scheduled after today."));
+    return;
+  }
+  const byDate = {};
+  for (const item of list) (byDate[item.task.due] = byDate[item.task.due] || []).push(item);
+  for (const d of Object.keys(byDate).sort()) {
+    const items = sortedByPriorityThenDue(byDate[d]);
+    const label = new Date(d + "T12:00:00").toLocaleDateString("en-GB", {
+      weekday: "long", day: "numeric", month: "short",
+    });
+    box.appendChild(groupSection(label, `${items.length} task${items.length === 1 ? "" : "s"}`, false, items, false));
+  }
+}
+
+function renderOverdue() {
+  const box = $("view-overdue");
+  box.innerHTML = "";
+  const list = sortedByPriorityThenDue(allIndexed().filter(({ task }) => isOverdue(task)));
+  if (!list.length) {
+    box.appendChild(emptyNote("Nothing overdue — nice."));
+    return;
+  }
+  const cards = document.createElement("div");
+  cards.className = "cards";
+  for (const { task, index } of list) {
+    cards.appendChild(taskCard(task, index));
+    lastShown.push({ task, index });
+  }
+  box.appendChild(cards);
+}
+
+function renderAll() {
   $("sort-by").value = sortMode;
   $("drag-tip").style.display = sortMode === "Manual" ? "none" : "";
-
   const list = visibleTasks();
   const box = $("task-list");
   box.innerHTML = "";
-  $("empty-state").hidden = list.length !== 0 || total !== 0;
-  if (total === 0) $("empty-state").hidden = false;
-
+  $("empty-state").hidden = list.length !== 0 || tasks.length !== 0;
+  if (tasks.length === 0) $("empty-state").hidden = false;
   for (const { task, index } of list) {
     box.appendChild(taskCard(task, index));
+    lastShown.push({ task, index });
   }
-  loadThumbnails(list);
+}
+
+function renderCompleted() {
+  const box = $("view-completed");
+  box.innerHTML = "";
+  const list = allIndexed().filter(({ task }) => task.done);
+  if (!list.length) {
+    box.appendChild(emptyNote("Nothing completed yet."));
+    return;
+  }
+  const cards = document.createElement("div");
+  cards.className = "cards";
+  for (const { task, index } of list) {
+    cards.appendChild(taskCard(task, index));
+    lastShown.push({ task, index });
+  }
+  box.appendChild(cards);
+  const foot = document.createElement("div");
+  foot.className = "view-foot";
+  const btn = document.createElement("button");
+  btn.className = "btn btn-ghost btn-small";
+  btn.type = "button";
+  btn.textContent = "Clear completed";
+  btn.addEventListener("click", async () => {
+    try { tasks = await invoke("clear_completed", {}); render(); }
+    catch (e) { alert(String(e)); }
+  });
+  foot.appendChild(btn);
+  box.appendChild(foot);
+}
+
+// One row of chips: due, category, priority, reminder, recurrence.
+function buildChips(task) {
+  const chips = document.createElement("div");
+  chips.className = "chips";
+  if (task.due) {
+    const due = document.createElement("span");
+    const dc = dueClass(task.due, task.done);
+    due.className = "chip" + (dc === "overdue" ? " chip-overdue" : dc === "today" ? " chip-today" : "");
+    due.textContent = dueLabel(task.due, task.done);
+    chips.appendChild(due);
+  }
+  const cat = document.createElement("span");
+  cat.className = "chip chip-cat";
+  cat.textContent = task.category;
+  chips.appendChild(cat);
+  const prio = document.createElement("span");
+  prio.className = "chip";
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  dot.style.background = priorityHex(task.priority);
+  prio.appendChild(dot);
+  prio.appendChild(document.createTextNode(task.priority));
+  chips.appendChild(prio);
+  if (task.reminder) {
+    const rem = document.createElement("span");
+    rem.className = "chip";
+    rem.textContent = "⏰ " + fmtReminder(task.reminder);
+    chips.appendChild(rem);
+  }
+  if (task.recurrence && task.recurrence !== "None") {
+    const rec = document.createElement("span");
+    rec.className = "chip";
+    rec.textContent = "↻ " + task.recurrence;
+    chips.appendChild(rec);
+  }
+  return chips;
 }
 
 function taskCard(task, index) {
   const card = document.createElement("article");
-  card.className = "task-card" + (task.done ? " done" : "");
+  card.className = "task-card prio-" + task.priority.toLowerCase() + (task.done ? " done" : "");
   card.draggable = true;
   card.dataset.index = index;
 
@@ -228,11 +594,6 @@ function taskCard(task, index) {
 
   const titleRow = document.createElement("div");
   titleRow.className = "task-title-row";
-  const dot = document.createElement("span");
-  dot.className = "priority-dot";
-  dot.style.background = priorityHex(task.priority);
-  dot.title = task.priority + " priority";
-  titleRow.appendChild(dot);
   const title = document.createElement("span");
   title.className = "task-title";
   title.textContent = task.title;
@@ -289,39 +650,28 @@ function taskCard(task, index) {
     if (files.children.length) body.appendChild(files);
   }
 
-  // One meta row: due, category, sub-task progress, reminder.
-  const meta = document.createElement("div");
-  meta.className = "task-meta";
-  if (task.due) {
-    const due = document.createElement("span");
-    due.className = "meta-due " + dueClass(task.due, task.done);
-    due.textContent = dueLabel(task.due, task.done);
-    meta.appendChild(due);
-  }
-  const cat = document.createElement("span");
-  cat.className = "meta-cat";
-  cat.textContent = task.category;
-  meta.appendChild(cat);
+  body.appendChild(buildChips(task));
+
+  // Sub-task progress: "2/3 steps" + a mini bar + "1 left".
   const subs = task.subtasks || [];
   if (subs.length) {
     const doneCount = subs.filter((s) => s.done).length;
-    const sub = document.createElement("span");
-    sub.className = "meta-sub";
-    sub.textContent = `${doneCount}/${subs.length} steps`;
-    meta.appendChild(sub);
+    const line = document.createElement("div");
+    line.className = "sub";
+    const a = document.createElement("span");
+    a.textContent = `${doneCount}/${subs.length} steps`;
+    line.appendChild(a);
+    const bar = document.createElement("span");
+    bar.className = "bar";
+    const fill = document.createElement("i");
+    fill.style.width = Math.round((doneCount / subs.length) * 100) + "%";
+    bar.appendChild(fill);
+    line.appendChild(bar);
+    const b = document.createElement("span");
+    b.textContent = subs.length - doneCount === 0 ? "all done" : `${subs.length - doneCount} left`;
+    line.appendChild(b);
+    body.appendChild(line);
   }
-  if (task.reminder) {
-    const rem = document.createElement("span");
-    rem.className = "meta-remind";
-    rem.textContent = "⏰ " + fmtReminder(task.reminder);
-    meta.appendChild(rem);
-  }
-  if (task.recurrence && task.recurrence !== "None") {
-    const rec = document.createElement("span");
-    rec.textContent = "↻ " + task.recurrence;
-    meta.appendChild(rec);
-  }
-  if (meta.children.length) body.appendChild(meta);
 
   // Sub-tasks, tickable from the card.
   for (let si = 0; si < subs.length; si++) {
@@ -346,6 +696,14 @@ function taskCard(task, index) {
 
   const actions = document.createElement("div");
   actions.className = "task-actions";
+  const focusBtn = document.createElement("button");
+  focusBtn.className = "icon-btn";
+  focusBtn.type = "button";
+  focusBtn.title = "Focus on this task";
+  focusBtn.setAttribute("aria-label", "Focus on this task");
+  focusBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+  focusBtn.addEventListener("click", () => openFocus(index));
+  actions.appendChild(focusBtn);
   const editBtn = document.createElement("button");
   editBtn.className = "icon-btn";
   editBtn.type = "button";
@@ -364,14 +722,21 @@ function taskCard(task, index) {
   actions.appendChild(delBtn);
   card.appendChild(actions);
 
-  // Drag-to-reorder, only when the drag starts on the grip.
+  // Drag-to-reorder, only when the drag starts on the grip, and only
+  // within the same group (a card cannot be dropped into another group).
   card.addEventListener("dragstart", (e) => {
     if (!e.target.closest(".grip")) { e.preventDefault(); return; }
     e.dataTransfer.setData("text/plain", String(index));
     e.dataTransfer.effectAllowed = "move";
     card.classList.add("dragging");
+    draggedCard = card;
+    draggedGroup = card.closest(".cards, .task-list");
   });
-  card.addEventListener("dragend", () => card.classList.remove("dragging"));
+  card.addEventListener("dragend", () => {
+    card.classList.remove("dragging");
+    draggedCard = null;
+    draggedGroup = null;
+  });
   card.addEventListener("dragover", (e) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
@@ -381,6 +746,7 @@ function taskCard(task, index) {
   card.addEventListener("drop", async (e) => {
     e.preventDefault();
     card.classList.remove("drop-target");
+    if (draggedGroup !== card.closest(".cards, .task-list")) return;
     const from = Number(e.dataTransfer.getData("text/plain"));
     const to = index;
     if (Number.isNaN(from) || from === to) return;
@@ -418,6 +784,81 @@ async function loadThumbnails(list) {
 async function openAttachment(storedName) {
   try { await invoke("open_attachment", { stored_name: storedName }); }
   catch (e) { alert(String(e)); }
+}
+
+// ---------- Focus view ----------
+// A full-screen view for one task. The timer is static in this step:
+// the real Pomodoro timer arrives in the next step.
+function openFocus(index) {
+  if (!tasks[index]) return;
+  viewBeforeFocus = view;
+  focusIndex = index;
+  $("app").classList.add("focusing");
+  $("view-focus").hidden = false;
+  renderFocus();
+  window.scrollTo(0, 0);
+}
+function closeFocus() {
+  focusIndex = null;
+  $("app").classList.remove("focusing");
+  $("view-focus").hidden = true;
+  render();
+}
+function renderFocus() {
+  const task = tasks[focusIndex];
+  if (!task) { closeFocus(); return; }
+  const box = $("focus-task");
+  box.innerHTML = "";
+  const h = document.createElement("h1");
+  h.textContent = task.title;
+  box.appendChild(h);
+  if (task.description) {
+    const p = document.createElement("p");
+    p.textContent = task.description;
+    box.appendChild(p);
+  }
+  const chips = buildChips(task);
+  if (chips.children.length) box.appendChild(chips);
+  const subs = task.subtasks || [];
+  if (subs.length) {
+    const ul = document.createElement("ul");
+    ul.className = "steps";
+    subs.forEach((sub, si) => {
+      const li = document.createElement("li");
+      li.className = sub.done ? "done" : "";
+      const b = document.createElement("button");
+      b.className = "box" + (sub.done ? " on" : "");
+      b.type = "button";
+      b.textContent = sub.done ? "✓" : "";
+      b.setAttribute("aria-label", sub.done ? "Mark step as not done" : "Mark step as done");
+      b.addEventListener("click", async () => {
+        try { tasks = await invoke("toggle_subtask", { index: focusIndex, sub_index: si }); render(); }
+        catch (e) { alert(String(e)); }
+      });
+      li.appendChild(b);
+      const span = document.createElement("span");
+      span.className = "t";
+      span.textContent = sub.title;
+      li.appendChild(span);
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+  }
+  const doneBtn = document.createElement("button");
+  doneBtn.className = "done-btn";
+  doneBtn.type = "button";
+  doneBtn.textContent = task.done ? "✓ Mark not done" : "✓ Mark done";
+  doneBtn.addEventListener("click", async () => {
+    try {
+      tasks = await invoke("toggle_task", { index: focusIndex });
+      closeFocus();
+    } catch (e) { alert(String(e)); }
+  });
+  box.appendChild(doneBtn);
+  const next = nextUp(focusIndex);
+  $("focus-next").innerHTML = next
+    ? `Next up: <b>${esc(next.task.title)}</b>`
+    : "Nothing next — you're clear.";
 }
 
 // ---------- Add form ----------
@@ -672,13 +1113,13 @@ async function saveSettingsFromForm() {
   } catch (e) { alert(String(e)); }
 }
 
-// ---------- Tabs ----------
-function showView(name) {
-  $("view-tasks").hidden = name !== "tasks";
-  $("view-settings").hidden = name !== "settings";
-  $("tab-tasks").classList.toggle("active", name === "tasks");
-  $("tab-settings").classList.toggle("active", name === "settings");
-  if (name === "settings") renderSettings();
+// ---------- Views ----------
+function setView(name) {
+  view = name;
+  document.querySelectorAll(".side-item[data-view]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === name);
+  });
+  render();
 }
 
 // ---------- Mock backend (plain browser only) ----------
@@ -841,12 +1282,6 @@ async function mockInvoke(cmd, args) {
 
 // ---------- Wire up ----------
 function init() {
-  // Today's date in the header.
-  const now = new Date();
-  $("today-date").textContent = now.toLocaleDateString("en-GB", {
-    weekday: "long", day: "numeric", month: "long",
-  });
-
   $("add-form").addEventListener("submit", submitAdd);
   $("btn-details").addEventListener("click", () => {
     const details = $("add-details");
@@ -857,20 +1292,45 @@ function init() {
   $("new-title").addEventListener("input", () => showError($("add-error"), null));
   $("new-due").addEventListener("input", () => { showError($("add-date-error"), null); showError($("add-error"), null); });
   $("new-reminder").addEventListener("input", () => { showError($("add-date-error"), null); showError($("add-error"), null); });
-  // Quick due dates: Today / Tomorrow / Next week.
+  // Quick due dates: Today / Tomorrow / Next week (both the quick row
+  // under the add bar and the ones inside Details).
   document.querySelectorAll("[data-due-days]").forEach((btn) => {
     btn.addEventListener("click", () => {
       $("new-due").value = dateOffset(Number(btn.dataset.dueDays));
       showError($("add-date-error"), null);
     });
   });
+  // Quick: set the new task's priority to High.
+  $("quick-high").addEventListener("click", () => {
+    $("new-priority").value = "High";
+    $("quick-high").classList.add("on");
+  });
+  $("new-priority").addEventListener("change", () => {
+    $("quick-high").classList.toggle("on", $("new-priority").value === "High");
+  });
+  // Quick: open Details and put the cursor in the reminder field.
+  $("quick-remind").addEventListener("click", () => {
+    $("add-details").hidden = false;
+    $("btn-details").setAttribute("aria-expanded", "true");
+    $("new-reminder").focus();
+  });
   // Keyboard shortcuts: / focuses search, n starts a new task.
   // Ignored while typing in any field.
   document.addEventListener("keydown", (e) => {
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select" || e.target.isContentEditable) return;
-    if (e.key === "/") { e.preventDefault(); $("search").focus(); }
-    if (e.key === "n") { e.preventDefault(); $("new-title").focus(); }
+    if (e.key === "/") {
+      e.preventDefault();
+      if (view !== "all") setView("all");
+      $("search").focus();
+    }
+    if (e.key === "n") {
+      e.preventDefault();
+      if (view === "settings") setView("today");
+      if (focusIndex !== null) closeFocus();
+      $("new-title").focus();
+    }
+    if (e.key === "Escape" && focusIndex !== null) closeFocus();
   });
   $("new-category").addEventListener("change", () => {
     $("custom-category-wrap").hidden = $("new-category").value !== "__custom";
@@ -901,8 +1361,13 @@ function init() {
     catch (e) { alert(String(e)); }
   });
 
-  $("tab-tasks").addEventListener("click", () => showView("tasks"));
-  $("tab-settings").addEventListener("click", () => showView("settings"));
+  // Sidebar views.
+  document.querySelectorAll(".side-item[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => setView(btn.dataset.view));
+  });
+
+  // Focus view.
+  $("focus-exit").addEventListener("click", closeFocus);
 
   ["set-theme", "set-default-priority", "set-default-category", "set-default-sort", "set-confirm-delete"]
     .forEach((id) => $(id).addEventListener("change", saveSettingsFromForm));
