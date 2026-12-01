@@ -24,8 +24,10 @@ the form stays out of the way and the task list is always visible.
   copied into the app's data folder, so they still open even if the
   original file is moved or deleted.
 - Edit a task (the pencil on its card): one dialog with everything —
-  name, description, due date (`YYYY-MM-DD`), priority, category,
-  reminder (`YYYY-MM-DD HH:MM`), repeat, sub-tasks, attachments.
+  name, description, due date, priority, category,
+  reminder, repeat, sub-tasks, attachments. Due dates and reminders
+  use the system date picker; the add form also has quick buttons for
+  Today / Tomorrow / Next week.
 - Tick a task done — done tasks are dimmed and crossed out
 - Priorities: High / Medium / Low, shown as a red / amber / green dot
 - Due dates: overdue tasks are highlighted in red, due today in amber
@@ -39,6 +41,7 @@ the form stays out of the way and the task list is always visible.
 - Sub-tasks: break a task into steps, tick them off, see `2/3` on the card
 - Filter by All / Active / Done, search (title and description),
   filter by category
+- Keyboard: `/` focuses search, `n` starts a new task
 - Sort by priority, by due date, or Manual (the order you dragged them into)
 - Delete a task; Clear completed removes all done tasks
 - A counter shows what is still open, e.g. `2 remaining · 1 done`

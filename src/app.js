@@ -419,7 +419,7 @@ async function submitAdd(e) {
     priority: $("new-priority").value,
     category,
     description: $("new-description").value,
-    reminder: $("new-reminder").value,
+    reminder: pickerToSpace($("new-reminder").value),
     recurrence: $("new-recurrence").value,
     attachSources: pendingAttachments.map((a) => a.path),
   };
@@ -458,14 +458,31 @@ async function doDelete(index) {
 }
 
 // ---------- Edit dialog ----------
-function toInputReminder(iso) {
+// The reminder is stored as ISO ("2026-12-01T09:30:00"). The
+// datetime-local picker wants "2026-12-01T09:30"; the add form sends
+// the backend the space form "2026-12-01 09:30"; an edited task carries
+// the ISO form. One helper per direction keeps them from drifting.
+function isoToPicker(iso) {
   if (!iso) return "";
-  return iso.replace("T", " ").slice(0, 16); // "2026-12-01 09:30"
+  return iso.slice(0, 16); // "2026-12-01T09:30"
 }
-function fromInputReminder(text) {
-  const t = (text || "").trim();
+function pickerToSpace(v) {
+  const t = (v || "").trim();
+  if (!t) return "";
+  return t.replace("T", " "); // "2026-12-01 09:30"
+}
+function pickerToIso(v) {
+  const t = (v || "").trim();
   if (!t) return null;
-  return t.replace(" ", "T") + ":00"; // "2026-12-01T09:30:00"
+  return t + ":00"; // "2026-12-01T09:30:00"
+}
+// A date "YYYY-MM-DD" a number of days from today, in local time.
+function dateOffset(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
 }
 
 function openEdit(index) {
@@ -478,7 +495,7 @@ function openEdit(index) {
   $("edit-due").value = task.due || "";
   $("edit-priority").value = task.priority;
   $("edit-category").value = task.category;
-  $("edit-reminder").value = toInputReminder(task.reminder);
+  $("edit-reminder").value = isoToPicker(task.reminder);
   $("edit-recurrence").value = task.recurrence;
   $("edit-subtask-input").value = "";
   showError($("edit-error"), null);
@@ -555,13 +572,14 @@ async function saveEdit(e) {
   const title = $("edit-title").value.trim();
   if (!title) { showError($("edit-error"), "Type a task name first."); return; }
   const due = $("edit-due").value.trim();
-  const reminderText = $("edit-reminder").value.trim();
+  const reminderPicker = $("edit-reminder").value.trim();
+  const reminderSpace = pickerToSpace(reminderPicker);
   if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) {
     showError($("edit-error"), "Use YYYY-MM-DD for the due date.");
     return;
   }
-  if (reminderText && !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(reminderText)) {
-    showError($("edit-error"), "Use YYYY-MM-DD HH:MM for the reminder.");
+  if (reminderSpace && !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(reminderSpace)) {
+    showError($("edit-error"), "Pick a valid reminder date and time.");
     return;
   }
   const old = tasks[editIndex];
@@ -573,7 +591,7 @@ async function saveEdit(e) {
     category: $("edit-category").value.trim() || "Other",
     description: $("edit-description").value,
     attachments: editAttachments,
-    reminder: fromInputReminder(reminderText),
+    reminder: pickerToIso(reminderPicker),
     reminder_fired: old.reminder_fired,
     recurrence: $("edit-recurrence").value,
     subtasks: editSubtasks,
@@ -798,6 +816,21 @@ function init() {
   $("new-title").addEventListener("input", () => showError($("add-error"), null));
   $("new-due").addEventListener("input", () => showError($("add-date-error"), null));
   $("new-reminder").addEventListener("input", () => showError($("add-date-error"), null));
+  // Quick due dates: Today / Tomorrow / Next week.
+  document.querySelectorAll("[data-due-days]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("new-due").value = dateOffset(Number(btn.dataset.dueDays));
+      showError($("add-date-error"), null);
+    });
+  });
+  // Keyboard shortcuts: / focuses search, n starts a new task.
+  // Ignored while typing in any field.
+  document.addEventListener("keydown", (e) => {
+    const tag = (e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || e.target.isContentEditable) return;
+    if (e.key === "/") { e.preventDefault(); $("search").focus(); }
+    if (e.key === "n") { e.preventDefault(); $("new-title").focus(); }
+  });
   $("new-category").addEventListener("change", () => {
     $("custom-category-wrap").hidden = $("new-category").value !== "__custom";
     if ($("new-category").value === "__custom") $("new-custom-category").focus();

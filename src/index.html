@@ -51,7 +51,12 @@
           <div class="details-grid">
             <label class="field">
               <span class="field-label">Due</span>
-              <input class="field-input" id="new-due" type="text" placeholder="YYYY-MM-DD" inputmode="numeric">
+              <input class="field-input" id="new-due" type="date">
+              <span class="due-quick" role="group" aria-label="Quick due date">
+                <button type="button" data-due-days="0">Today</button>
+                <button type="button" data-due-days="1">Tomorrow</button>
+                <button type="button" data-due-days="7">Next week</button>
+              </span>
             </label>
             <label class="field">
               <span class="field-label">Priority</span>
@@ -76,7 +81,7 @@
             </label>
             <label class="field">
               <span class="field-label">Remind</span>
-              <input class="field-input" id="new-reminder" type="text" placeholder="YYYY-MM-DD HH:MM" inputmode="numeric">
+              <input class="field-input" id="new-reminder" type="datetime-local">
             </label>
             <label class="field">
               <span class="field-label">Repeat</span>
@@ -113,7 +118,7 @@
             <option value="All">All</option>
           </select>
         </label>
-        <p class="drag-tip" id="drag-tip">Tip: drag a task by its grip to reorder it — that switches the sort to Manual.</p>
+        <p class="drag-tip" id="drag-tip">Tip: drag a task by its grip to reorder it — that switches the sort to Manual. Press / to search, n for a new task.</p>
       </div>
 
       <div class="task-list" id="task-list"></div>
@@ -206,7 +211,7 @@
     <div class="details-grid">
       <label class="field">
         <span class="field-label">Due</span>
-        <input class="field-input" id="edit-due" type="text" placeholder="YYYY-MM-DD" inputmode="numeric">
+        <input class="field-input" id="edit-due" type="date">
       </label>
       <label class="field">
         <span class="field-label">Priority</span>
@@ -222,7 +227,7 @@
       </label>
       <label class="field">
         <span class="field-label">Remind</span>
-        <input class="field-input" id="edit-reminder" type="text" placeholder="YYYY-MM-DD HH:MM" inputmode="numeric">
+        <input class="field-input" id="edit-reminder" type="datetime-local">
       </label>
       <label class="field">
         <span class="field-label">Repeat</span>

@@ -3,6 +3,7 @@
    default; dark when the setting says so. */
 
 :root {
+  color-scheme: light;
   --paper: #f6f3ec;
   --card: #ffffff;
   --ink: #171a21;
@@ -24,6 +25,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --paper: #16181d;
   --card: #1e2127;
   --ink: #e9e6df;
@@ -104,6 +106,7 @@ code {
   border: 1px solid var(--border-strong); background: var(--card);
   border-radius: var(--radius-sm); padding: 8px 14px; cursor: pointer;
   font-weight: 600; font-size: 14px; white-space: nowrap;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
 }
 .btn:hover { border-color: var(--ink); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -150,6 +153,15 @@ code {
 .details-toggle-chevron { font-size: 11px; transition: transform 0.15s ease; }
 .details-toggle[aria-expanded="true"] .details-toggle-chevron { transform: rotate(180deg); }
 .details-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.due-quick { display: flex; gap: 6px; margin-top: 2px; }
+.due-quick button {
+  border: 1px solid var(--border); background: var(--paper);
+  border-radius: 999px; padding: 3px 10px; cursor: pointer;
+  font-size: 12.5px; font-weight: 600; color: var(--muted);
+  white-space: nowrap;
+  transition: border-color .15s ease, color .15s ease, background-color .15s ease;
+}
+.due-quick button:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field-label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
@@ -194,7 +206,9 @@ textarea.field-input { resize: vertical; min-height: 52px; line-height: 1.45; }
   background: var(--card); border: 1px solid var(--border);
   border-radius: var(--radius); box-shadow: var(--shadow);
   padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start;
+  transition: box-shadow .15s ease, transform .15s ease, opacity .15s ease;
 }
+.task-card:hover { box-shadow: 0 2px 4px rgba(23, 26, 33, 0.08), 0 8px 24px rgba(23, 26, 33, 0.08); transform: translateY(-1px); }
 .task-card.dragging { opacity: 0.45; }
 .task-card.drop-target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .task-card.done { opacity: 0.72; }
@@ -211,6 +225,7 @@ textarea.field-input { resize: vertical; min-height: 52px; line-height: 1.45; }
   border: 2px solid var(--border-strong); border-radius: 50%;
   background: transparent; cursor: pointer; padding: 0;
   display: inline-flex; align-items: center; justify-content: center; color: #fff;
+  transition: background-color .15s ease, border-color .15s ease;
 }
 .check:hover { border-color: var(--accent); }
 .check.on { background: var(--accent); border-color: var(--accent); }
