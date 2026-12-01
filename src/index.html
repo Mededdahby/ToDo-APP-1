@@ -274,5 +274,18 @@
 </dialog>
 
 <script src="app.js"></script>
+<script>
+  // If app.js never ran (failed to load, blocked, or threw while
+  // starting), say so on the page instead of leaving a dead UI.
+  setTimeout(function () {
+    if (window.__todoReady) return;
+    if (document.getElementById("todo-boot-error")) return;
+    var bar = document.createElement("div");
+    bar.id = "todo-boot-error";
+    bar.textContent = "To Do did not start: the page script (app.js) did not run.";
+    bar.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:9999;background:#b91c1c;color:#fff;font:13px/1.4 sans-serif;padding:10px 14px;";
+    (document.body || document.documentElement).appendChild(bar);
+  }, 1500);
+</script>
 </body>
 </html>

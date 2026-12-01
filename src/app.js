@@ -6,6 +6,20 @@
 // in-memory mock answers the same commands with sample tasks. The
 // UI code below does not know which one it is talking to.
 
+// If the page script itself fails while starting, every button would
+// silently do nothing. Show the failure on the page instead, so it can
+// be read without opening devtools.
+window.addEventListener("error", (e) => {
+  try {
+    if (document.getElementById("todo-boot-error")) return;
+    const bar = document.createElement("div");
+    bar.id = "todo-boot-error";
+    bar.textContent = "To Do could not start: " + (e.message || e.error || "unknown error");
+    bar.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:9999;background:#b91c1c;color:#fff;font:13px/1.4 sans-serif;padding:10px 14px;";
+    (document.body || document.documentElement).appendChild(bar);
+  } catch (_) { /* nothing left to try */ }
+});
+
 const $ = (id) => document.getElementById(id);
 
 // ---------- Backend: Tauri, or the mock in a plain browser ----------
@@ -91,14 +105,35 @@ function showError(el, msg) {
 }
 
 // ---------- Theme ----------
+// The system theme is a nice-to-have: never let it break the whole
+// page if the webview does not offer matchMedia.
+function systemPrefersDark() {
+  try {
+    return typeof window.matchMedia === "function" &&
+      !!window.matchMedia("(prefers-color-scheme: dark)").matches;
+  } catch (_) {
+    return false;
+  }
+}
 function applyTheme() {
   let theme = settings.theme || "System";
   if (theme === "System") {
-    theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "Dark" : "Light";
+    theme = systemPrefersDark() ? "Dark" : "Light";
   }
   document.documentElement.dataset.theme = theme.toLowerCase();
 }
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+try {
+  const mq = typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-color-scheme: dark)")
+    : null;
+  if (mq && typeof mq.addEventListener === "function") {
+    mq.addEventListener("change", applyTheme);
+  } else if (mq && typeof mq.addListener === "function") {
+    mq.addListener(applyTheme);
+  }
+} catch (_) {
+  // No live system-theme updates; the saved theme still applies.
+}
 
 // ---------- Rendering ----------
 function visibleTasks() {
@@ -297,7 +332,7 @@ function taskCard(task, index) {
     box.type = "checkbox";
     box.checked = sub.done;
     box.addEventListener("change", async () => {
-      try { tasks = await invoke("toggle_subtask", { index, subIndex: si }); render(); }
+      try { tasks = await invoke("toggle_subtask", { index, sub_index: si }); render(); }
       catch (e) { alert(String(e)); }
     });
     line.appendChild(box);
@@ -370,7 +405,7 @@ async function loadThumbnails(list) {
     for (const att of task.attachments || []) {
       if (isImageName(att.original_name) && !thumbnails[att.stored_name]) {
         try {
-          const data = await invoke("attachment_thumbnail", { storedName: att.stored_name });
+          const data = await invoke("attachment_thumbnail", { stored_name: att.stored_name });
           thumbnails[att.stored_name] = data;
           const img = document.querySelector(`img[data-stored="${CSS.escape(att.stored_name)}"]`);
           if (img) img.src = data;
@@ -381,7 +416,7 @@ async function loadThumbnails(list) {
 }
 
 async function openAttachment(storedName) {
-  try { await invoke("open_attachment", { storedName }); }
+  try { await invoke("open_attachment", { stored_name: storedName }); }
   catch (e) { alert(String(e)); }
 }
 
@@ -769,12 +804,12 @@ async function mockInvoke(cmd, args) {
       m.tasks[args.index].subtasks.push({ title: args.title, done: false });
       return ok(m.tasks);
     case "toggle_subtask": {
-      const s = m.tasks[args.index].subtasks[args.subIndex];
+      const s = m.tasks[args.index].subtasks[args.sub_index];
       s.done = !s.done;
       return ok(m.tasks);
     }
     case "delete_subtask":
-      m.tasks[args.index].subtasks.splice(args.subIndex, 1);
+      m.tasks[args.index].subtasks.splice(args.sub_index, 1);
       return ok(m.tasks);
     case "pick_file":
       return ok("/home/youss/Pictures/note.png");
@@ -785,7 +820,7 @@ async function mockInvoke(cmd, args) {
       });
       return ok(m.tasks);
     case "remove_attachment":
-      m.tasks[args.index].attachments.splice(args.attIndex, 1);
+      m.tasks[args.index].attachments.splice(args.att_index, 1);
       return ok(m.tasks);
     case "open_attachment":
       return ok(null);
@@ -933,6 +968,14 @@ function init() {
     }
     render();
   })();
+  window.__todoReady = true;
 }
 
-document.addEventListener("DOMContentLoaded", init);
+// The page is parsed by the time this script runs, but be safe: if the
+// event already fired, start now instead of waiting for one that
+// never comes.
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", init);
+} else {
+  init();
+}

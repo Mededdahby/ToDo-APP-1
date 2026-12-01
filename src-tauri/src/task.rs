@@ -19,6 +19,7 @@ pub enum Priority {
     Low,
 }
 
+#[allow(dead_code)]
 impl Priority {
     // A small number used for sorting: High (0) first, then Medium (1),
     // then Low (2).
@@ -62,6 +63,7 @@ pub enum SortMode {
     Manual,
 }
 
+#[allow(dead_code)]
 impl SortMode {
     pub fn label(self) -> &'static str {
         match self {
@@ -83,6 +85,7 @@ pub enum Recurrence {
     Monthly,
 }
 
+#[allow(dead_code)]
 impl Recurrence {
     pub fn label(self) -> &'static str {
         match self {
@@ -122,6 +125,7 @@ pub enum ThemeChoice {
     System,
 }
 
+#[allow(dead_code)]
 impl ThemeChoice {
     pub fn label(self) -> &'static str {
         match self {
@@ -198,6 +202,7 @@ pub struct Attachment {
     pub original_name: String,
 }
 
+#[allow(dead_code)]
 impl Attachment {
     pub fn new(stored_name: String, original_name: String) -> Self {
         Self {
@@ -271,6 +276,7 @@ pub fn store_attachment_in(source: &std::path::Path, dir: &std::path::Path) -> O
 }
 
 // The three built-in categories. The user can also type a custom one.
+#[allow(dead_code)]
 pub const DEFAULT_CATEGORIES: [&str; 3] = ["Work", "Personal", "Other"];
 
 // What a task gets as its category when the file does not say
@@ -318,6 +324,7 @@ pub struct Task {
     pub subtasks: Vec<SubTask>,
 }
 
+#[allow(dead_code)]
 impl Task {
     pub fn new(
         title: String,
