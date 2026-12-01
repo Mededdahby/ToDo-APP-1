@@ -94,7 +94,7 @@ Install Rust with rustup if you haven't yet, then the system
 libraries Tauri needs and the Tauri CLI:
 
 ```sh
-sudo pacman -S webkit2gtk gtk3 base-devel
+sudo pacman -S webkit2gtk-4.1 gtk3 base-devel
 cargo install tauri-cli --version "^2"
 ```
 
