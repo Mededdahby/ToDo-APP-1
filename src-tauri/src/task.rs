@@ -333,6 +333,10 @@ pub struct Task {
     // no such field, so they load with None.
     #[serde(default)]
     pub estimate_minutes: Option<u32>,
+    // Labels on the task, e.g. ["groceries", "sems"]. Old files have
+    // no such field, so they load with an empty list.
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 #[allow(dead_code)]
@@ -359,6 +363,7 @@ impl Task {
             subtasks: Vec::new(),
             completed_at: None,
             estimate_minutes: None,
+            tags: Vec::new(),
         }
     }
 
@@ -428,8 +433,43 @@ impl Task {
             completed_at: None,
             // The next occurrence takes the same time as this one.
             estimate_minutes: self.estimate_minutes,
+            // The next occurrence keeps the same labels.
+            tags: self.tags.clone(),
         })
     }
+}
+
+// The most tags a task may carry, and the longest a tag may be.
+// Extra tags (or extra characters) are dropped, never an error.
+pub const MAX_TAGS: usize = 10;
+pub const MAX_TAG_LEN: usize = 30;
+
+// Clean up tags before they are stored, the same way everywhere:
+// trim, lowercase, drop a leading '#', keep only letters, digits,
+// '-' and '_', drop empties and duplicates (first occurrence wins),
+// at most 10 tags, each at most 30 characters. Never an error — a
+// messy tag is tidied up, never rejected.
+pub fn normalize_tags(tags: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in tags {
+        let mut tag = raw.trim().to_lowercase();
+        if let Some(stripped) = tag.strip_prefix('#') {
+            tag = stripped.to_string();
+        }
+        let tag: String = tag
+            .chars()
+            .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        let tag: String = tag.chars().take(MAX_TAG_LEN).collect();
+        if tag.is_empty() || out.contains(&tag) {
+            continue;
+        }
+        out.push(tag);
+        if out.len() >= MAX_TAGS {
+            break;
+        }
+    }
+    out
 }
 
 // Check an estimate before it is stored: None means "no estimate",
@@ -585,6 +625,8 @@ mod tests {
         assert_eq!(tasks[0].completed_at, None);
         // And no time estimate either.
         assert_eq!(tasks[0].estimate_minutes, None);
+        // And no tags either.
+        assert!(tasks[0].tags.is_empty());
         assert!(tasks[1].done);
     }
 
@@ -971,6 +1013,84 @@ mod tests {
         task.estimate_minutes = None;
         let next = task.next_occurrence(today).unwrap();
         assert_eq!(next.estimate_minutes, None);
+    }
+
+    #[test]
+    fn tags_round_trip() {
+        // A file saved before tags existed loads with an empty list.
+        let tasks: Vec<Task> =
+            serde_json::from_str(r#"[{"title": "Old task", "done": false}]"#).unwrap();
+        assert!(tasks[0].tags.is_empty());
+
+        // One saved with tags keeps them through a round trip.
+        let json = r#"[{"title": "Tagged task", "done": false, "tags": ["groceries", "sems"]}]"#;
+        let tasks: Vec<Task> = serde_json::from_str(json).unwrap();
+        assert_eq!(tasks[0].tags, vec!["groceries", "sems"]);
+        let back: Vec<Task> =
+            serde_json::from_str(&serde_json::to_string(&tasks).unwrap()).unwrap();
+        assert_eq!(back[0].tags, vec!["groceries", "sems"]);
+
+        // A fresh task has no tags.
+        let task = Task::new(
+            "New task".to_string(),
+            None,
+            Priority::Medium,
+            "Work".to_string(),
+            None,
+            Recurrence::None,
+        );
+        assert!(task.tags.is_empty());
+    }
+
+    #[test]
+    fn tags_normalise() {
+        let norm =
+            |tags: &[&str]| normalize_tags(&tags.iter().map(|t| t.to_string()).collect::<Vec<_>>());
+        // Trim, lowercase, drop a leading '#', drop duplicates.
+        assert_eq!(
+            norm(&[" Groceries ", "#URGENT", "groceries", "#", "", "  "]),
+            vec!["groceries", "urgent"]
+        );
+        // Only letters, digits, '-' and '_' survive.
+        assert_eq!(
+            norm(&["a-b_c", "café!", "to do", "a/b"]),
+            vec!["a-b_c", "café", "todo", "ab"]
+        );
+        // A tag longer than 30 characters is cut down, not rejected.
+        let long = "x".repeat(35);
+        assert_eq!(norm(&[&long]), vec!["x".repeat(30)]);
+        // Nothing left after cleaning means no tag at all.
+        assert!(norm(&["###", "!!!"]).is_empty());
+    }
+
+    #[test]
+    fn tags_cap_at_ten() {
+        let many: Vec<String> = (0..12).map(|i| format!("tag{i}")).collect();
+        let normed = normalize_tags(&many);
+        assert_eq!(normed.len(), 10);
+        assert_eq!(normed[0], "tag0");
+        assert_eq!(normed[9], "tag9");
+    }
+
+    #[test]
+    fn next_occurrence_carries_tags() {
+        let today = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+        let mut task = Task::new(
+            "Water the plants".to_string(),
+            Some(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            Priority::Low,
+            "Personal".to_string(),
+            None,
+            Recurrence::Daily,
+        );
+        // A recurring task keeps its labels.
+        task.tags = vec!["home".to_string(), "plants".to_string()];
+        let next = task.next_occurrence(today).unwrap();
+        assert_eq!(next.tags, vec!["home", "plants"]);
+        // And one with no tags stays that way.
+        task.tags = Vec::new();
+        let next = task.next_occurrence(today).unwrap();
+        assert!(next.tags.is_empty());
     }
 
     #[test]

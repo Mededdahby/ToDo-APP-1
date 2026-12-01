@@ -92,7 +92,7 @@
           <textarea class="field-input" id="new-description" rows="2" placeholder="Description (optional)..."></textarea>
         </label>
         <button class="details-toggle" id="btn-details" type="button" aria-expanded="false">
-          <span class="details-toggle-label">Details — due, priority, category, reminder, repeat, estimate</span>
+          <span class="details-toggle-label">Details — due, priority, category, reminder, repeat, estimate, tags</span>
           <span class="details-toggle-chevron" aria-hidden="true">▾</span>
         </button>
         <div class="add-details" id="add-details" hidden>
@@ -152,10 +152,19 @@
                 <option value="120">2 hours</option>
               </select>
             </label>
+            <label class="field">
+              <span class="field-label">Tags</span>
+              <input class="field-input" id="new-tags" type="text" placeholder="#groceries, urgent">
+            </label>
           </div>
           <p class="form-error" id="add-date-error" role="alert" hidden></p>
         </div>
       </form>
+
+      <div class="tag-filter-bar" id="tag-filter-bar" hidden>
+        <span>Tag: <b id="tag-filter-label"></b></span>
+        <button class="tag-filter-clear" id="tag-filter-clear" type="button" aria-label="Clear tag filter">✕</button>
+      </div>
 
       <div id="view-today" class="task-view"></div>
       <div id="view-upcoming" class="task-view" hidden></div>
@@ -352,6 +361,10 @@
           <option value="120">2 hours</option>
         </select>
       </label>
+      <label class="field">
+        <span class="field-label">Tags</span>
+        <input class="field-input" id="edit-tags" type="text" placeholder="#groceries, urgent">
+      </label>
     </div>
     <p class="form-error" id="edit-error" role="alert" hidden></p>
     <div class="edit-attachments">
@@ -442,6 +455,7 @@ let filter = "all"; // all | active | done (All view only)
 let searchText = "";
 let sortMode = "Priority"; // Priority | DueDate | Manual
 let categoryFilter = "All";
+let tagFilter = null; // tag name (without #) or null: show only tasks carrying it
 let pendingAttachments = []; // { path, name } picked for the new task
 let editIndex = null; // index of the task open in the Edit dialog
 let editAttachments = []; // working copy while editing
@@ -491,6 +505,32 @@ function fmtMinutes(mins) {
   if (mins < 60) return `${mins} min`;
   const h = Math.floor(mins / 60), m = mins % 60;
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+// One tag, cleaned up the same way the Rust backend does it: trim,
+// lowercase, drop a leading '#', keep only letters, digits, '-' and
+// '_', at most 30 characters. Returns "" for a tag with nothing left.
+function normalizeTag(raw) {
+  let tag = String(raw ?? "").trim().toLowerCase();
+  if (tag.startsWith("#")) tag = tag.slice(1);
+  tag = [...tag].filter((c) => /[\p{L}\p{N}_-]/u.test(c)).join("");
+  return [...tag].slice(0, 30).join("");
+}
+// A list of raw tags, normalised: empties and duplicates dropped
+// (first occurrence wins), at most 10.
+function normalizeTags(list) {
+  const out = [];
+  for (const raw of list || []) {
+    const tag = normalizeTag(raw);
+    if (!tag || out.includes(tag)) continue;
+    out.push(tag);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+// Split a tags field ("groceries, urgent" or "#groceries #urgent")
+// into normalised tags.
+function parseTagsField(value) {
+  return normalizeTags(String(value || "").split(/[,\s]+/));
 }
 function dueClass(due, done) {
   if (!due || done) return "";
@@ -690,11 +730,19 @@ try {
 }
 
 // ---------- Rendering ----------
+// Only the tasks carrying the active tag filter (all of them when
+// no tag filter is set). Used by every view, not just All.
+function tagged(list) {
+  if (!tagFilter) return list;
+  return list.filter(({ task }) => (task.tags || []).includes(tagFilter));
+}
+
 function visibleTasks() {
   let list = allIndexed();
   if (filter === "active") list = list.filter(({ task }) => !task.done);
   if (filter === "done") list = list.filter(({ task }) => task.done);
   if (categoryFilter !== "All") list = list.filter(({ task }) => task.category === categoryFilter);
+  list = tagged(list);
   if (searchText) {
     const q = searchText.toLowerCase();
     list = list.filter(({ task }) =>
@@ -744,6 +792,14 @@ function render() {
   renderRing();
   renderStats();
   renderHeader();
+  // Tag filter bar: shown when a tag filter is active, in every view.
+  const tagBar = $("tag-filter-bar");
+  if (tagFilter) {
+    tagBar.hidden = false;
+    $("tag-filter-label").textContent = "#" + tagFilter;
+  } else {
+    tagBar.hidden = true;
+  }
   renderActiveView();
   if (focusIndex !== null) renderFocus();
   loadThumbnails(lastShown);
@@ -937,18 +993,22 @@ function groupSection(title, countText, isOverdueGroup, items, withFocusBtn) {
 function renderToday() {
   const box = $("view-today");
   box.innerHTML = "";
-  const overdue = allIndexed().filter(({ task }) => isOverdue(task));
-  const today = allIndexed().filter(({ task }) => isDueToday(task));
-  const upcoming = allIndexed().filter(({ task }) => isUpcoming(task));
-  const noDue = allIndexed().filter(({ task }) => !task.due);
+  const overdue = tagged(allIndexed().filter(({ task }) => isOverdue(task)));
+  const today = tagged(allIndexed().filter(({ task }) => isDueToday(task)));
+  const upcoming = tagged(allIndexed().filter(({ task }) => isUpcoming(task)));
+  const noDue = tagged(allIndexed().filter(({ task }) => !task.due));
   if (overdue.length) {
     box.appendChild(groupSection("Overdue", `${overdue.length} task${overdue.length === 1 ? "" : "s"}`, true, sortedByPriorityThenDue(overdue), true));
   }
   const doneToday = today.filter(({ task }) => task.done).length;
-  box.appendChild(groupSection(
-    "Today",
-    `${today.length} task${today.length === 1 ? "" : "s"} · ${doneToday} done`,
-    false, sortedByPriorityThenDue(today), false));
+  // The Today group always shows — except when a tag filter leaves
+  // it empty, where a "0 tasks" heading would just be noise.
+  if (today.length || !tagFilter) {
+    box.appendChild(groupSection(
+      "Today",
+      `${today.length} task${today.length === 1 ? "" : "s"} · ${doneToday} done`,
+      false, sortedByPriorityThenDue(today), false));
+  }
   if (upcoming.length) {
     box.appendChild(groupSection("Upcoming", `${upcoming.length} task${upcoming.length === 1 ? "" : "s"}`, false, sortedByPriorityThenDue(upcoming), false));
   }
@@ -956,16 +1016,20 @@ function renderToday() {
     box.appendChild(groupSection("No due date", `${noDue.length} task${noDue.length === 1 ? "" : "s"}`, false, sortedByPriorityThenDue(noDue), false));
   }
   if (!overdue.length && !today.length && !upcoming.length && !noDue.length) {
-    box.appendChild(emptyNote("Nothing due — add a task above and it will show up here."));
+    box.appendChild(emptyNote(tagFilter
+      ? `No tasks with #${tagFilter} here.`
+      : "Nothing due — add a task above and it will show up here."));
   }
 }
 
 function renderUpcoming() {
   const box = $("view-upcoming");
   box.innerHTML = "";
-  const list = allIndexed().filter(({ task }) => isUpcoming(task));
+  const list = tagged(allIndexed().filter(({ task }) => isUpcoming(task)));
   if (!list.length) {
-    box.appendChild(emptyNote("Nothing scheduled after today."));
+    box.appendChild(emptyNote(tagFilter
+      ? `No tasks with #${tagFilter} scheduled after today.`
+      : "Nothing scheduled after today."));
     return;
   }
   const byDate = {};
@@ -982,9 +1046,11 @@ function renderUpcoming() {
 function renderOverdue() {
   const box = $("view-overdue");
   box.innerHTML = "";
-  const list = sortedByPriorityThenDue(allIndexed().filter(({ task }) => isOverdue(task)));
+  const list = sortedByPriorityThenDue(tagged(allIndexed().filter(({ task }) => isOverdue(task))));
   if (!list.length) {
-    box.appendChild(emptyNote("Nothing overdue — nice."));
+    box.appendChild(emptyNote(tagFilter
+      ? `No overdue tasks with #${tagFilter}.`
+      : "Nothing overdue — nice."));
     return;
   }
   const cards = document.createElement("div");
@@ -1004,6 +1070,11 @@ function renderAll() {
   box.innerHTML = "";
   $("empty-state").hidden = list.length !== 0 || tasks.length !== 0;
   if (tasks.length === 0) $("empty-state").hidden = false;
+  if (!list.length && tasks.length) {
+    box.appendChild(emptyNote(tagFilter
+      ? `No tasks with #${tagFilter} match.`
+      : "No tasks match this filter."));
+  }
   for (const { task, index } of list) {
     box.appendChild(taskCard(task, index));
     lastShown.push({ task, index });
@@ -1013,9 +1084,11 @@ function renderAll() {
 function renderCompleted() {
   const box = $("view-completed");
   box.innerHTML = "";
-  const list = allIndexed().filter(({ task }) => task.done);
+  const list = tagged(allIndexed().filter(({ task }) => task.done));
   if (!list.length) {
-    box.appendChild(emptyNote("Nothing completed yet."));
+    box.appendChild(emptyNote(tagFilter
+      ? `No completed tasks with #${tagFilter}.`
+      : "Nothing completed yet."));
     return;
   }
   const cards = document.createElement("div");
@@ -1039,7 +1112,8 @@ function renderCompleted() {
   box.appendChild(foot);
 }
 
-// One row of chips: due, category, priority, reminder, recurrence.
+// One row of chips: due, category, priority, estimate, tags,
+// reminder, recurrence.
 function buildChips(task) {
   const chips = document.createElement("div");
   chips.className = "chips";
@@ -1067,6 +1141,22 @@ function buildChips(task) {
     est.className = "chip";
     est.textContent = "~" + fmtMinutes(task.estimate_minutes);
     chips.appendChild(est);
+  }
+  // Tag chips: clicking one filters the list to that tag (clicking
+  // the active one again clears it). A lighter outline than the
+  // category chip, with the '#' prefix.
+  for (const tag of task.tags || []) {
+    const t = document.createElement("button");
+    t.className = "chip chip-tag" + (tagFilter === tag ? " active" : "");
+    t.type = "button";
+    t.textContent = "#" + tag;
+    t.title = tagFilter === tag ? "Clear the tag filter" : `Show only #${tag} tasks`;
+    t.setAttribute("aria-label", `Filter by tag ${tag}`);
+    t.addEventListener("click", () => {
+      tagFilter = tagFilter === tag ? null : tag;
+      render();
+    });
+    chips.appendChild(t);
   }
   if (task.reminder) {
     const rem = document.createElement("span");
@@ -1545,7 +1635,9 @@ function renderPendingAttachments() {
 // --- quick-add parser (pure; also used by the node test harness) ---
 // Pulls date/time words out of typed text: "Call mom tomorrow 9am"
 // becomes { title: "Call mom", due: "2026-12-02",
-// reminder: "2026-12-02 09:00", priority: null }.
+// reminder: "2026-12-02 09:00", priority: null, tags: [] }.
+// "#word" tokens become tags: "Buy milk #groceries tomorrow" gives
+// tags ["groceries"] and the token is stripped from the title.
 // Pure: no DOM, no Tauri. "Today" is the local date at call time.
 // Rules: matching is case-insensitive and word-boundary aware, so
 // "tomorrow" inside "tomorrowland" never matches and "may" only
@@ -1556,7 +1648,7 @@ function renderPendingAttachments() {
 // (never drop a task, never error).
 function parseQuickAdd(text) {
   const original = (text || "").trim();
-  if (!original) return { title: "", due: "", reminder: "", priority: null };
+  if (!original) return { title: "", due: "", reminder: "", priority: null, tags: [] };
   const lower = original.toLowerCase();
 
   // --- local date helpers ---
@@ -1701,6 +1793,19 @@ function parseQuickAdd(text) {
     };
   }
 
+  // --- #tags ("#groceries") ---
+  // The '#' must start the word (start of text or after a space), so
+  // "item#2" is not a tag. Every token is taken, not just the first.
+  const tagRe = /(^|\s)#([\p{L}\p{N}_-]+)/gu;
+  const tagCands = [];
+  while ((m = tagRe.exec(lower))) {
+    tagCands.push({
+      tag: normalizeTag(m[2]),
+      start: m.index + m[1].length,
+      end: m.index + m[0].length,
+    });
+  }
+
   // --- build the result ---
   let dueDate = chosenDate ? chosenDate.date : null;
   if (!dueDate && chosenTime) dueDate = today; // a time with no date means today
@@ -1709,6 +1814,7 @@ function parseQuickAdd(text) {
     ? `${fmtDate(dueDate)} ${pad2(chosenTime.h)}:${pad2(chosenTime.m)}`
     : "";
   const priority = chosenPrio ? chosenPrio.value : null;
+  const tags = normalizeTags(tagCands.map((c) => c.tag));
 
   // --- strip the matched words from the title ---
   const spans = [];
@@ -1723,6 +1829,7 @@ function parseQuickAdd(text) {
   }
   if (chosenTime) spans.push([chosenTime.start, chosenTime.end]);
   if (chosenPrio) spans.push([chosenPrio.start, chosenPrio.end]);
+  for (const c of tagCands) spans.push([c.start, c.end]);
   spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
   const kept = [];
   for (const s of spans) {
@@ -1738,8 +1845,8 @@ function parseQuickAdd(text) {
     .replace(/,\s*,/g, ",")
     .replace(/^[\s,.]+/, "")
     .replace(/[\s,.]+$/, "");
-  if (!title) return { title: original, due: "", reminder: "", priority: null };
-  return { title, due, reminder, priority };
+  if (!title) return { title: original, due: "", reminder: "", priority: null, tags: [] };
+  return { title, due, reminder, priority, tags };
 }
 // --- end quick-add parser ---
 
@@ -1752,8 +1859,8 @@ function quickDueLabel(due) {
 }
 
 // The live hint under the add bar: what the quick-add parser
-// understood ("→ Due tomorrow · Reminder 09:00"). Only shown when
-// the parser found a date, a time or a priority word.
+// understood ("→ Due tomorrow · Reminder 09:00 · #groceries"). Only
+// shown when the parser found a date, a time, a priority word or a tag.
 function updateQuickPreview() {
   const el = $("quick-preview");
   if (!el) return;
@@ -1762,6 +1869,7 @@ function updateQuickPreview() {
   if (parsed.due) parts.push("Due " + quickDueLabel(parsed.due));
   if (parsed.reminder) parts.push("Reminder " + parsed.reminder.slice(11));
   if (parsed.priority) parts.push(parsed.priority + " priority");
+  if (parsed.tags && parsed.tags.length) parts.push(parsed.tags.map((t) => "#" + t).join(" "));
   if (!parts.length) { el.hidden = true; el.textContent = ""; return; }
   el.hidden = false;
   el.textContent = "→ " + parts.join(" · ");
@@ -1780,6 +1888,10 @@ async function submitAdd(e) {
   // quick button). The title still gets the date words stripped.
   const handDue = $("new-due").value.trim();
   const handReminder = $("new-reminder").value.trim();
+  // Same for tags: the Details field wins; when it is empty, the
+  // #tags from the add bar are used.
+  const handTags = $("new-tags").value.trim();
+  const tags = handTags ? parseTagsField(handTags) : (parsed.tags || []);
   const input = {
     title: parsed.title,
     due: handDue || parsed.due,
@@ -1790,6 +1902,7 @@ async function submitAdd(e) {
     recurrence: $("new-recurrence").value,
     // The select holds "" for "No estimate"; the backend takes null.
     estimateMinutes: estVal === "" ? null : Number(estVal),
+    tags,
     attachSources: pendingAttachments.map((a) => a.path),
   };
   try {
@@ -1800,6 +1913,7 @@ async function submitAdd(e) {
     $("new-due").value = "";
     $("new-reminder").value = "";
     $("new-estimate").value = "";
+    $("new-tags").value = "";
     $("new-custom-category").value = "";
     pendingAttachments = [];
     renderPendingAttachments();
@@ -1888,6 +2002,7 @@ function openEdit(index) {
   $("edit-reminder").value = isoToPicker(task.reminder);
   $("edit-recurrence").value = task.recurrence;
   setEstimateSelect($("edit-estimate"), task.estimate_minutes);
+  $("edit-tags").value = (task.tags || []).join(", ");
   $("edit-subtask-input").value = "";
   showError($("edit-error"), null);
   renderEditAttachments();
@@ -1989,6 +2104,8 @@ async function saveEdit(e) {
     subtasks: editSubtasks,
     // The estimate, or null when the select says "No estimate".
     estimate_minutes: editEst === "" ? null : Number(editEst),
+    // Tags, normalised the same way as on add.
+    tags: parseTagsField($("edit-tags").value),
     // Carry the completion date through, like done: the Edit dialog
     // does not change it, and dropping it would re-stamp an old
     // completion as today. (The backend still stamps a done task
@@ -2056,7 +2173,7 @@ function mockStore() {
         description: "15 minutes, decision-support first: the dashboard is the cockpit. Keep the payroll numbers from November (brute 31 700, nette 26 928,09) on one slide.",
         attachments: [{ stored_name: "deck-notes-1.png", original_name: "deck-notes.png" }],
         reminder: null, reminder_fired: false, recurrence: "None",
-        completed_at: null, estimate_minutes: 45,
+        completed_at: null, estimate_minutes: 45, tags: ["sems"],
         subtasks: [
           { title: "Outline: problem, decision-support, demo", done: true },
           { title: "Payroll slide with the November figures", done: false },
@@ -2068,7 +2185,7 @@ function mockStore() {
         done: false, due: d(0), priority: "Medium", category: "Work",
         description: "BD vs SGBD, the 7 functions, Sara's file-based example. The trap: WHERE never filters an aggregate.",
         attachments: [], reminder: null, reminder_fired: false, recurrence: "None",
-        completed_at: null, estimate_minutes: 30,
+        completed_at: null, estimate_minutes: 30, tags: [],
         subtasks: [],
       },
       {
@@ -2076,7 +2193,7 @@ function mockStore() {
         done: false, due: d(0), priority: "Low", category: "Personal",
         description: "Use the green can.",
         attachments: [], reminder: d(0) + "T08:00:00", reminder_fired: false, recurrence: "Daily",
-        completed_at: null, estimate_minutes: null,
+        completed_at: null, estimate_minutes: null, tags: [],
         subtasks: [{ title: "Balcony", done: false }],
       },
       {
@@ -2085,7 +2202,7 @@ function mockStore() {
         description: "", attachments: [], reminder: null, reminder_fired: false,
         recurrence: "None", subtasks: [],
         // Finished today, so the stats have something to show.
-        completed_at: d(0), estimate_minutes: null,
+        completed_at: d(0), estimate_minutes: null, tags: ["groceries"],
       },
     ],
     settings: {
@@ -2133,6 +2250,8 @@ async function mockInvoke(cmd, args) {
         reminder: inp.reminder.trim() ? inp.reminder.trim().replace(" ", "T") + ":00" : null,
         reminder_fired: false, recurrence: inp.recurrence, subtasks: [],
         completed_at: null, estimate_minutes: est,
+        // Same clean-up as the Rust backend.
+        tags: normalizeTags(inp.tags || []),
       };
       m.tasks.push(task);
       return ok(m.tasks);
@@ -2146,6 +2265,8 @@ async function mockInvoke(cmd, args) {
         const n = Number(t.estimate_minutes);
         if (!Number.isInteger(n) || n < 1 || n > 1440) fail("Estimate must be between 1 and 1440 minutes.");
       }
+      // Same rule as the Rust backend: edited tags get cleaned up too.
+      t.tags = normalizeTags(t.tags || []);
       // Same rule as the Rust backend: a done task with no date was
       // finished today; a task that is not done has no date.
       if (t.done && !t.completed_at) t.completed_at = todayStr();
@@ -2307,6 +2428,8 @@ function init() {
   $("search").addEventListener("input", (e) => { searchText = e.target.value; render(); });
   $("sort-by").addEventListener("change", (e) => { sortMode = e.target.value; render(); });
   $("category-filter").addEventListener("change", (e) => { categoryFilter = e.target.value; render(); });
+  // Clear the tag filter (the ✕ in the bar above the task list).
+  $("tag-filter-clear").addEventListener("click", () => { tagFilter = null; render(); });
   $("btn-clear-completed").addEventListener("click", async () => {
     try { tasks = await invoke("clear_completed", {}); render(); }
     catch (e) { alert(String(e)); }

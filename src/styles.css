@@ -364,6 +364,17 @@ textarea.field-input { resize: vertical; min-height: 52px; line-height: 1.45; }
 .chip-today { background: var(--medium-soft); color: var(--medium-ink); border-color: var(--medium-soft); }
 .chip-overdue { background: var(--high-soft); color: var(--high-ink); border-color: var(--high-soft); }
 .chip-cat { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-soft); }
+/* Tag chips: a lighter outline so they read as labels, not status.
+   They are buttons — clicking one filters the list to that tag. */
+.chip-tag { background: transparent; border-style: dashed; color: var(--accent-ink); cursor: pointer; }
+.chip-tag:hover { border-color: var(--accent); color: var(--accent); }
+.chip-tag.active { background: var(--accent-soft); border-style: solid; }
+
+/* Active tag filter bar, shown above the task list. */
+.tag-filter-bar { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 13.5px; color: var(--muted); }
+.tag-filter-bar b { color: var(--accent-ink); }
+.tag-filter-clear { border: 1px solid var(--border); background: var(--card); border-radius: 999px; width: 22px; height: 22px; line-height: 1; cursor: pointer; color: var(--muted); padding: 0; }
+.tag-filter-clear:hover { color: var(--danger); border-color: var(--danger); }
 
 /* Sub-task progress line: "2/3 steps" + mini bar + "1 left". */
 .sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; display: flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }

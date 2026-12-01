@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use task::{
-    export_tasks as export_tasks_to_file, load_settings, load_tasks, parse_due_date,
-    parse_reminder, save_settings as save_settings_to_disk, save_tasks, store_attachment, Priority,
-    Recurrence, Settings, Task,
+    export_tasks as export_tasks_to_file, load_settings, load_tasks, normalize_tags,
+    parse_due_date, parse_reminder, save_settings as save_settings_to_disk, save_tasks,
+    store_attachment, Priority, Recurrence, Settings, Task,
 };
 use tauri::State;
 
@@ -75,6 +75,11 @@ struct NewTaskInput {
     // Validated in `add_task` (1..=1440 minutes).
     #[serde(default)]
     estimate_minutes: Option<u32>,
+    // Labels on the task. The page sends `tags`; absent means none.
+    // Normalised in `add_task` (lowercase, '#' dropped, duplicates
+    // dropped, at most 10).
+    #[serde(default)]
+    tags: Vec<String>,
     // Files the user picked with Attach, as full paths. They are
     // copied into the attachments folder here.
     attach_sources: Vec<String>,
@@ -125,6 +130,7 @@ fn add_task(state: State<'_, SharedState>, input: NewTaskInput) -> Result<Vec<Ta
     );
     new_task.description = input.description.trim().to_string();
     new_task.estimate_minutes = estimate;
+    new_task.tags = normalize_tags(&input.tags);
     for source in &input.attach_sources {
         if let Some(att) = store_attachment(std::path::Path::new(source)) {
             new_task.attachments.push(att);
@@ -158,6 +164,8 @@ fn update_task(
     // the task was added.
     task.estimate_minutes = task::validate_estimate_minutes(task.estimate_minutes)
         .map_err(|_| "Estimate must be between 1 and 1440 minutes.".to_string())?;
+    // Edited tags get the same clean-up as new ones.
+    task.tags = normalize_tags(&task.tags);
     // Keep the completion date honest: a done task with no date was
     // finished today; a task that is not done has no completion date.
     if task.done && task.completed_at.is_none() {
