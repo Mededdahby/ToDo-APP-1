@@ -12,6 +12,7 @@ build` away on those machines.
 ![Calendar view](docs/screenshots/calendar.png)
 ![Focus mode](docs/screenshots/focus.png)
 ![Statistics](docs/screenshots/stats.png)
+![French interface](docs/screenshots/french.png)
 
 ## The interface
 
@@ -143,15 +144,25 @@ straight onto that day.
 
 ## Settings
 
-Settings live in the sidebar: the theme (Light, Dark, or follow the
-system), the defaults for new tasks (priority, category, sort order),
-and whether deleting a task asks first. It also shows where your tasks
-and attachments live, exports your tasks as JSON, and can clear them
-all (that one always asks first). The About section shows the version
-and a link to the repo. Templates are managed here too.
+Settings live in the sidebar: the language (English or French), the
+theme (Light, Dark, or follow the system), the defaults for new tasks
+(priority, category, sort order), and whether deleting a task asks
+first. It also shows where your tasks and attachments live, exports
+your tasks as JSON, imports a backup, and can clear them all (that one
+always asks first). The About section shows the version and links to
+the repo and email. Templates are managed here too.
 
 Settings are saved in `~/.local/share/todo-app/settings.json`, next to
 the tasks file. If it is missing, the app just uses the defaults.
+
+## Language
+
+The whole interface can be switched between English and French under
+Settings → Language — labels, buttons, dates, month and weekday names,
+the quick-add preview, and the Statistics view. The choice is saved in
+`settings.json` with the other settings, so it survives restarts.
+Quick add already understands both languages either way; switching the
+interface does not change how a task is parsed.
 
 ## Where tasks are saved
 

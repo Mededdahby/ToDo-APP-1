@@ -136,6 +136,26 @@ impl ThemeChoice {
     }
 }
 
+// The interface language. English is the source language; French has
+// a complete translation in the page. Saved with the other settings so
+// the choice survives restarts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Language {
+    #[default]
+    English,
+    French,
+}
+
+#[allow(dead_code)]
+impl Language {
+    pub fn label(self) -> &'static str {
+        match self {
+            Language::English => "English",
+            Language::French => "French",
+        }
+    }
+}
+
 // App settings, saved as JSON next to the tasks file.
 //
 // `#[serde(default)]` on the struct is what makes a missing or partial
@@ -157,6 +177,9 @@ pub struct Settings {
     pub focus_today_date: Option<String>,
     #[serde(default)]
     pub focus_today_count: u32,
+    // English or French for the page's labels. Old settings files have
+    // no such field, so they load in English.
+    pub language: Language,
 }
 
 impl Default for Settings {
@@ -169,6 +192,7 @@ impl Default for Settings {
             confirm_delete: true,
             focus_today_date: None,
             focus_today_count: 0,
+            language: Language::English,
         }
     }
 }
@@ -1721,6 +1745,9 @@ mod tests {
         assert_eq!(s.default_category, "Work");
         assert_eq!(s.default_sort, SortMode::Priority);
         assert!(s.confirm_delete);
+        assert_eq!(s.focus_today_date, None);
+        assert_eq!(s.focus_today_count, 0);
+        assert_eq!(s.language, Language::English);
     }
 
     #[test]
@@ -1734,6 +1761,10 @@ mod tests {
         assert_eq!(s.default_priority, Priority::Medium);
         assert_eq!(s.default_category, "Work");
         assert_eq!(s.default_sort, SortMode::Priority);
+        assert_eq!(s.language, Language::English);
+        // The language loads when the file has one.
+        let fr = Settings::from_json(r#"{"language": "French"}"#);
+        assert_eq!(fr.language, Language::French);
         // A broken file means defaults, not a crash.
         assert_eq!(Settings::from_json("not json at all"), Settings::default());
         // An unknown theme value also falls back to defaults.
@@ -1751,6 +1782,9 @@ mod tests {
         s.default_category = "Personal".to_string();
         s.default_sort = SortMode::DueDate;
         s.confirm_delete = false;
+        s.focus_today_date = Some("2026-12-02".to_string());
+        s.focus_today_count = 3;
+        s.language = Language::French;
         let back = Settings::from_json(&s.to_json());
         assert_eq!(back, s);
     }

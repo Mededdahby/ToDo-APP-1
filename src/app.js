@@ -22,6 +22,435 @@ window.addEventListener("error", (e) => {
 
 const $ = (id) => document.getElementById(id);
 
+// ---------- Language ----------
+// English is the source language: the keys below are the English
+// strings themselves, so a missing translation safely falls back to
+// English. The choice is saved with the other settings, so it survives
+// restarts; localStorage mirrors it for the browser preview.
+const FR = {
+  // Navigation and common labels
+  "Today": "Aujourd'hui",
+  "Upcoming": "À venir",
+  "Overdue": "En retard",
+  "All tasks": "Toutes les tâches",
+  "Completed": "Terminées",
+  "Board": "Tableau",
+  "Archive": "Archives",
+  "Calendar": "Calendrier",
+  "Statistics": "Statistiques",
+  "Settings": "Paramètres",
+  "Views": "Vues",
+  "Lists": "Listes",
+  "No lists yet.": "Aucune liste pour l'instant.",
+  "Your day, in order.": "Votre journée, dans l'ordre.",
+  "Nothing due today.": "Rien à faire aujourd'hui.",
+  "done today —": "faites aujourd'hui —",
+  "{n} to go.": "{n} à faire.",
+  "No streak yet — finish one task today.": "Aucune série — terminez une tâche aujourd'hui.",
+  " — keep it going.": " — continuez.",
+  "Done this week: {n}": "Terminées cette semaine : {n}",
+  "Tasks completed in the last 7 days": "Tâches terminées ces 7 derniers jours",
+
+  // Add form
+  "Add a task — try “Call mom tomorrow 9am”": "Ajouter une tâche — essayez « Appeler Sara demain 9h »",
+  "Attach a file": "Joindre un fichier",
+  "Attach": "Joindre",
+  "Create a task from a saved template": "Créer une tâche à partir d'un modèle enregistré",
+  "Templates": "Modèles",
+  "Press <kbd>n</kbd> for a new task": "Appuyez sur <kbd>n</kbd> pour une nouvelle tâche",
+  "Due today": "Aujourd'hui",
+  "Due tomorrow": "Demain",
+  "Next week": "La semaine prochaine",
+  "+ High priority": "+ Priorité haute",
+  "+ Reminder": "+ Rappel",
+  "Description": "Description",
+  "Description (optional)...": "Description (facultatif)…",
+  "Details — due, priority, category, reminder, repeat, estimate, tags": "Détails — échéance, priorité, catégorie, rappel, répétition, estimation, tags",
+  "Due": "Échéance",
+  "Tomorrow": "Demain",
+  "Priority": "Priorité",
+  "High": "Haute",
+  "Medium": "Moyenne",
+  "Low": "Basse",
+  "Category": "Catégorie",
+  "Work": "Travail",
+  "Personal": "Personnel",
+  "Other": "Autre",
+  "Custom...": "Personnalisée…",
+  "Custom category": "Catégorie personnalisée",
+  "Category name": "Nom de la catégorie",
+  "Remind": "Rappel",
+  "Repeat": "Répétition",
+  "None": "Aucune",
+  "Daily": "Quotidienne",
+  "Weekly": "Hebdomadaire",
+  "Monthly": "Mensuelle",
+  "Estimate": "Estimation",
+  "No estimate": "Sans estimation",
+  "15 min": "15 min",
+  "30 min": "30 min",
+  "45 min": "45 min",
+  "1 hour": "1 heure",
+  "1.5 hours": "1,5 heure",
+  "2 hours": "2 heures",
+  "Tags": "Tags",
+  "#groceries, urgent": "#courses, urgent",
+
+  // Filters and lists
+  "All": "Toutes",
+  "Active": "Actives",
+  "Done": "Terminé",
+  "Search...": "Rechercher…",
+  "Search tasks": "Rechercher des tâches",
+  "Filter tasks": "Filtrer les tâches",
+  "Sort by": "Trier par",
+  "Priority (High first)": "Priorité (haute d'abord)",
+  "Due date (earliest first)": "Échéance (la plus proche d'abord)",
+  "Manual (drag to reorder)": "Manuel (glisser pour réordonner)",
+  "Tip: drag a task by its grip to reorder it — that switches the sort to Manual. Press / to search, n for a new task.": "Astuce : faites glisser une tâche par sa poignée pour la réordonner — le tri passe en Manuel. Appuyez sur / pour rechercher, n pour une nouvelle tâche.",
+  "No tasks here yet": "Aucune tâche ici pour l'instant",
+  "Add your first task above — a name is all it needs.": "Ajoutez votre première tâche ci-dessus — un nom suffit.",
+  "Clear completed": "Effacer les terminées",
+  "Search the archive...": "Rechercher dans les archives…",
+  "Search archived tasks": "Rechercher des tâches archivées",
+
+  // Settings
+  "General": "Général",
+  "Language": "Langue",
+  "Theme": "Thème",
+  "System": "Système",
+  "Light": "Clair",
+  "Dark": "Sombre",
+  "Default priority": "Priorité par défaut",
+  "Default category": "Catégorie par défaut",
+  "Default sort": "Tri par défaut",
+  "Due date": "Échéance",
+  "Manual": "Manuel",
+  "Ask before deleting a task": "Demander avant de supprimer une tâche",
+  "Data": "Données",
+  "Tasks file": "Fichier des tâches",
+  "Settings file": "Fichier des paramètres",
+  "Attachments folder": "Dossier des pièces jointes",
+  "Export tasks to JSON": "Exporter les tâches en JSON",
+  "Clear all tasks": "Effacer toutes les tâches",
+  "No templates yet — save one from a task.": "Aucun modèle — enregistrez-en un depuis une tâche.",
+  "About": "À propos",
+  "Built with Rust and Tauri.": "Construit avec Rust et Tauri.",
+  "By Youness Eddahby.": "Par Youness Eddahby.",
+  "MIT licensed — free and open source.": "Sous licence MIT — libre et open source.",
+
+  // Focus
+  "✕ Exit focus": "✕ Quitter le focus",
+  "Focus · Pomodoro 1 of 4": "Focus · Pomodoro 1 sur 4",
+  "left in this session": "restant dans cette session",
+  "▶ Resume": "▶ Reprendre",
+  "Skip break": "Passer la pause",
+  "Only during a break": "Seulement pendant une pause",
+  "↻ Start a new round": "↻ Nouveau cycle",
+  "25 minutes left in this session": "25 minutes restantes dans cette session",
+
+  // Edit dialog
+  "Edit task": "Modifier la tâche",
+  "Task name": "Nom de la tâche",
+  "Status": "Statut",
+  "To do": "À faire",
+  "Doing": "En cours",
+  "Attachments": "Pièces jointes",
+  "Sub-tasks": "Sous-tâches",
+  "Add a step...": "Ajouter une étape…",
+  "Add step": "Ajouter",
+  "Save as template": "Enregistrer comme modèle",
+  "Cancel": "Annuler",
+  "Save": "Enregistrer",
+  "Archive task": "Archiver",
+  "Delete this task?": "Supprimer cette tâche ?",
+  "Delete": "Supprimer",
+};
+Object.assign(FR, {
+  // Greetings, dates and common words
+  "Good morning": "Bonjour",
+  "Good afternoon": "Bon après-midi",
+  "Good evening": "Bonsoir",
+  "Good night": "Bonne nuit",
+  "today": "aujourd'hui",
+  "tomorrow": "demain",
+  "less": "moins",
+  "more": "plus",
+  "done": "terminé",
+  "of tasks done": "des tâches terminées",
+  "Done today": "Terminées aujourd'hui",
+  "Last 7 days": "7 derniers jours",
+  "Current streak": "Série actuelle",
+  "Best streak": "Meilleure série",
+  "personal best": "record personnel",
+  "no history yet": "aucun historique",
+  "finish one task to start": "terminez une tâche pour commencer",
+  "Same as the previous 7 days": "Comme les 7 jours précédents",
+  "{delta} vs the previous 7 days": "{delta} par rapport aux 7 jours précédents",
+  "Nothing due today": "Rien à faire aujourd'hui",
+  "{done} of {total} due today done": "{done} sur {total} tâches du jour terminées",
+  "Due {date}": "Échéance {date}",
+  "Due {weekday}": "Pour {weekday}",
+  "Due in {hours}h": "Dans {hours} h",
+  "Due in {mins}m": "Dans {mins} min",
+  "Overdue · {date}": "En retard · {date}",
+  "Done {date}": "Terminée le {date}",
+
+  // Header and view headings
+  "Nothing due today — you're all clear.": "Rien à faire aujourd'hui — tout est clair.",
+  "You have <b>{n} task today</b> and <b>{overdue} overdue</b>.": "Vous avez <b>{n} tâche aujourd'hui</b> et <b>{overdue} en retard</b>.",
+  "You have <b>{n} tasks today</b> and <b>{overdue} overdue</b>.": "Vous avez <b>{n} tâches aujourd'hui</b> et <b>{overdue} en retard</b>.",
+  " The big one is <b>{title}</b> — it goes first.": " La plus importante est <b>{title}</b> — commencez par elle.",
+  "{pct}% of today done": "{pct} % du jour terminé",
+  "Nothing scheduled after today.": "Rien de prévu après aujourd'hui.",
+  "{n} task scheduled after today.": "{n} tâche prévue après aujourd'hui.",
+  "{n} tasks scheduled after today.": "{n} tâches prévues après aujourd'hui.",
+  "{n} overdue task — oldest first.": "{n} tâche en retard — la plus ancienne d'abord.",
+  "{n} overdue tasks — oldest first.": "{n} tâches en retard — les plus anciennes d'abord.",
+  "Nothing overdue — nice.": "Rien en retard — parfait.",
+  "Nothing completed yet.": "Rien de terminé pour l'instant.",
+  "{n} done task.": "{n} tâche terminée.",
+  "{n} done tasks.": "{n} tâches terminées.",
+  "Nothing archived yet.": "Rien d'archivé pour l'instant.",
+  "{n} archived task.": "{n} tâche archivée.",
+  "{n} archived tasks.": "{n} tâches archivées.",
+  "Nothing due in {month}.": "Rien à faire en {month}.",
+  "{n} task due in {month}.": "{n} tâche prévue en {month}.",
+  "{n} tasks due in {month}.": "{n} tâches prévues en {month}.",
+  "Finish a task and the numbers start here.": "Terminez une tâche et les chiffres commencent ici.",
+  "{n} task finished so far, archive included.": "{n} tâche terminée, archives comprises.",
+  "{n} tasks finished so far, archive included.": "{n} tâches terminées, archives comprises.",
+  "Today's load: <b>{load}</b>": "Charge du jour : <b>{load}</b>",
+  "Nothing due — add a task above and it will show up here.": "Rien à faire — ajoutez une tâche ci-dessus et elle apparaîtra ici.",
+  "No due date": "Sans échéance",
+  "No tasks with #{tag} here.": "Aucune tâche avec #{tag} ici.",
+  "No tasks with #{tag} scheduled after today.": "Aucune tâche avec #{tag} prévue après aujourd'hui.",
+  "No overdue tasks with #{tag}.": "Aucune tâche en retard avec #{tag}.",
+  "No tasks with #{tag} match.": "Aucune tâche avec #{tag} ne correspond.",
+  "No tasks match this filter.": "Aucune tâche ne correspond à ce filtre.",
+  "No completed tasks with #{tag}.": "Aucune tâche terminée avec #{tag}.",
+  "Nothing done yet.": "Rien de terminé pour l'instant.",
+  "Nothing to do.": "Rien à faire.",
+  "Nothing in progress.": "Rien en cours.",
+  "No archived tasks match “{query}”.": "Aucune tâche archivée ne correspond à « {query} ».",
+  "No archived tasks with #{tag}.": "Aucune tâche archivée avec #{tag}.",
+  "Nothing due this day.": "Rien à faire ce jour-là.",
+  "no tasks": "aucune tâche",
+  "all done": "tout est fait",
+
+  // Counts and plurals
+  "{n} task": "{n} tâche",
+  "{n} tasks": "{n} tâches",
+  "{n} task · {done}": "{n} tâche · {done}",
+  "{n} tasks · {done}": "{n} tâches · {done}",
+  "{n} task · {done}.": "{n} tâche · {done}.",
+  "{n} tasks · {done}.": "{n} tâches · {done}.",
+  "{n} task done on {date}": "{n} tâche terminée le {date}",
+  "{n} tasks done on {date}": "{n} tâches terminées le {date}",
+  "Nothing done on {date}": "Rien de terminé le {date}",
+  "{done} of {total}": "{done} sur {total}",
+  "{done} of {total} task done": "{done} sur {total} tâche terminée",
+  "{done} of {total} tasks done": "{done} sur {total} tâches terminées",
+  "{done}/{total} step": "{done}/{total} étape",
+  "{done}/{total} steps": "{done}/{total} étapes",
+  "{done}/{total} step · {pct}%": "{done}/{total} étape · {pct} %",
+  "{done}/{total} steps · {pct}%": "{done}/{total} étapes · {pct} %",
+  "{open} open · {archived}": "{open} · {archived}",
+  "{todo} to do · {doing} doing · {done}.": "{todo} à faire · {doing} en cours · {done}.",
+
+  // Statistics view
+  "Activity": "Activité",
+  "Completion": "Progression",
+  "Momentum": "Tendance",
+  "By list": "Par liste",
+  "No completions in the last 30 days yet.": "Aucune tâche terminée ces 30 derniers jours.",
+  "{activity} in the last 30 days": "{activity} ces 30 derniers jours",
+  "Mon": "Lun",
+  "Wed": "Mer",
+  "Fri": "Ven",
+  "Less": "Moins",
+  "More": "Plus",
+  "Today's progress": "Progression du jour",
+  "done today —<br><b>{n} to go.</b>": "faites aujourd'hui —<br><b>{n} à faire.</b>",
+  "Previous 7": "7 précédents",
+  "+{n} more": "+{n} de plus",
+  "+{n} more list": "+{n} autre liste",
+  "+{n} more lists": "+{n} autres listes",
+  "Counts include archived tasks. Deleting a task also removes its history.": "Les comptes incluent les tâches archivées. Supprimer une tâche efface aussi son historique.",
+
+  // Task cards and actions
+  "Drag to reorder": "Glisser pour réordonner",
+  "Mark as done": "Marquer comme terminée",
+  "Mark as not done": "Marquer comme non terminée",
+  "Mark step as done": "Marquer l'étape comme terminée",
+  "Mark step as not done": "Marquer l'étape comme non terminée",
+  "Restore": "Restaurer",
+  "Restore task": "Restaurer la tâche",
+  "Bring this task back to the Completed list": "Remettre cette tâche dans les terminées",
+  "Start": "Démarrer",
+  "Stop": "Arrêter",
+  "Start working on this task": "Commencer cette tâche",
+  "Stop working on this task": "Arrêter cette tâche",
+  "Template": "Modèle",
+  "Save this task as a template": "Enregistrer cette tâche comme modèle",
+  "Move this task to the Archive": "Déplacer cette tâche vers les archives",
+  "Focus on this task": "Se concentrer sur cette tâche",
+  "Edit": "Modifier",
+  "Delete task": "Supprimer la tâche",
+  "Clear the tag filter": "Effacer le filtre par tag",
+  "Show only #{tag} tasks": "Afficher uniquement les tâches #{tag}",
+  "Filter by tag {tag}": "Filtrer par tag {tag}",
+  "Remove attachment": "Retirer la pièce jointe",
+  "Open": "Ouvrir",
+  "Remove": "Retirer",
+  "Delete step": "Supprimer l'étape",
+  "Repeats: {recurrence}": "Répétition : {recurrence}",
+  "due today": "aujourd'hui",
+  "due in {n} day": "dans {n} jour",
+  "due in {n} days": "dans {n} jours",
+  "High priority": "Priorité haute",
+  "Low priority": "Priorité basse",
+
+  // Add form, quick add and calendar
+  "Add": "Ajouter",
+  "Add task": "Ajouter",
+  "Clear tag filter": "Effacer le filtre par tag",
+  "Quick add options": "Options d'ajout rapide",
+  "Quick due date": "Échéance rapide",
+  "Tag:": "Tag :",
+  "Add a task for {date}": "Ajouter une tâche pour le {date}",
+  "Add a task for {date} — try “Call mom 9am”": "Ajouter une tâche pour le {date} — essayez « Appeler Sara 9h »",
+  "Reminder {time}": "Rappel {time}",
+  "‹ Prev": "‹ Préc.",
+  "Next ›": "Suiv. ›",
+  "Previous month": "Mois précédent",
+  "Next month": "Mois suivant",
+  "Search": "Rechercher",
+  "Search tasks — title, description, #tag...": "Rechercher des tâches — titre, description, #tag…",
+  "↑↓ to move · Enter to open · Esc to close": "↑↓ pour se déplacer · Entrée pour ouvrir · Échap pour fermer",
+  "Type to search all your tasks.": "Tapez pour rechercher dans toutes vos tâches.",
+  "No task matches \"{query}\".": "Aucune tâche ne correspond à « {query} ».",
+  "Remove this step": "Retirer cette étape",
+  "Remove step": "Retirer l'étape",
+  "+ Add a step...": "+ Ajouter une étape…",
+  "Add a step": "Ajouter une étape",
+  "Imported {n} task from {file}.": "Importation de {n} tâche depuis {file}.",
+  "Imported {n} tasks from {file}.": "Importation de {n} tâches depuis {file}.",
+  "That file is too large to be a task list.": "Ce fichier est trop volumineux pour être une liste de tâches.",
+  "That file is not a task list.": "Ce fichier n'est pas une liste de tâches.",
+  "No tasks found in that file.": "Aucune tâche trouvée dans ce fichier.",
+  "That attachment cannot be opened.": "Cette pièce jointe ne peut pas être ouverte.",
+  "That attachment cannot be read.": "Cette pièce jointe ne peut pas être lue.",
+  "Import tasks from JSON": "Importer les tâches depuis un JSON",
+  "Source code on GitHub": "Code source sur GitHub",
+  "Email Youness": "Envoyer un e-mail à Youness",
+  "Made with ❤️ for the global open-source community.": "Fait avec ❤️ pour la communauté open source mondiale.",
+  "Type a task name first.": "Saisissez d'abord un nom de tâche.",
+  "Use YYYY-MM-DD for the due date.": "Utilisez AAAA-MM-JJ pour l'échéance.",
+  "Pick a valid reminder date and time.": "Choisissez une date et une heure de rappel valides.",
+  "Delete \"{title}\"?": "Supprimer « {title} » ?",
+  "Delete every task? This cannot be undone.": "Supprimer toutes les tâches ? Cette action est irréversible.",
+  "Exported to {path}": "Exporté vers {path}",
+
+  // Focus and Pomodoro
+  "ALL 4 SESSIONS DONE": "LES 4 SESSIONS SONT TERMINÉES",
+  "BREAK · POMODORO {n} OF {total} DONE": "PAUSE · POMODORO {n} SUR {total} TERMINÉS",
+  "FOCUS · POMODORO {n} OF {total}": "FOCUS · POMODORO {n} SUR {total}",
+  "break — breathe": "pause — respirez",
+  "round complete": "cycle terminé",
+  "Pomodoro round complete": "Cycle Pomodoro terminé",
+  "{time} left in this session": "{time} restant dans cette session",
+  "❚❚ Pause": "❚❚ Pause",
+  "▶ Focus this one": "▶ Focus sur celle-ci",
+  "Focus": "Focus",
+  "Focus today: {n} session": "Focus aujourd'hui : {n} session",
+  "Focus today: {n} sessions": "Focus aujourd'hui : {n} sessions",
+  "Next up: <b>{title}</b>": "À suivre : <b>{title}</b>",
+  "Nothing next — you're clear.": "Rien ensuite — tout est clair.",
+  "✓ Mark done": "✓ Marquer comme terminée",
+  "✓ Mark not done": "✓ Marquer comme non terminée",
+  "Round complete — nice work.": "Cycle terminé — beau travail.",
+  "Session done — take a 5-minute break.": "Session terminée — faites une pause de 5 minutes.",
+  "Break over — back to it.": "Pause terminée — on reprend.",
+
+  // Backend errors (shown in alerts and form error lines)
+  "Use YYYY-MM-DD HH:MM for the reminder.": "Utilisez AAAA-MM-JJ HH:MM pour le rappel.",
+  "Estimate must be between 1 and 1440 minutes.": "L'estimation doit être comprise entre 1 et 1440 minutes.",
+  "That task is no longer there.": "Cette tâche n'existe plus.",
+  "That step is no longer there.": "Cette étape n'existe plus.",
+  "That attachment is no longer there.": "Cette pièce jointe n'existe plus.",
+  "Could not read that file.": "Impossible de lire ce fichier.",
+  "Could not open that file.": "Impossible d'ouvrir ce fichier.",
+  "The attachments folder is not known.": "Le dossier des pièces jointes est introuvable.",
+  "Not an image.": "Ce n'est pas une image.",
+  "Could not make a thumbnail.": "Impossible de créer la miniature.",
+  "Could not write the export file.": "Impossible d'écrire le fichier d'export.",
+  "Type a step first.": "Saisissez d'abord une étape.",
+  "Give the template a name.": "Donnez un nom au modèle.",
+  "That template is no longer there.": "Ce modèle n'existe plus.",
+  "Unknown command: ": "Commande inconnue : ",
+});
+function storedLanguage() {
+  try {
+    const saved = localStorage.getItem("todo.language");
+    if (saved === "fr" || saved === "en") return saved;
+  } catch (_) { /* storage can be unavailable; English is fine */ }
+  return "en";
+}
+let language = storedLanguage();
+function tr(text, vars) {
+  let out = language === "fr" ? (FR[text] ?? text) : text;
+  if (vars) {
+    for (const key of Object.keys(vars)) {
+      out = out.split(`{${key}}`).join(String(vars[key]));
+    }
+  }
+  return out;
+}
+// French treats 0 as singular ("0 tâche"); English does not.
+function trn(n, one, many, vars) {
+  const useOne = n === 1 || (language === "fr" && n === 0);
+  return tr(useOne ? one : many, { n, ...(vars || {}) });
+}
+function streakLabel(n) {
+  return language === "fr"
+    ? `série de ${n} ${n === 1 ? "jour" : "jours"}`
+    : `${n}-day streak`;
+}
+function localeTag() {
+  return language === "fr" ? "fr-FR" : "en-GB";
+}
+function setLanguage(next) {
+  language = (next === "fr" || next === "French") ? "fr" : "en";
+  settings.language = language === "fr" ? "French" : "English";
+  // localStorage keeps the preview responsive; settings.json is the
+  // real home for the choice, so it also travels with the data folder.
+  try { localStorage.setItem("todo.language", language); } catch (_) { /* no preview storage */ }
+  applyLanguage();
+  render();
+  try {
+    Promise.resolve(invoke("save_settings", { settings })).catch(() => {});
+  } catch (_) { /* the UI still switches for this session */ }
+}
+function applyLanguage() {
+  document.documentElement.lang = language;
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = tr(el.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+    el.innerHTML = tr(el.dataset.i18nHtml);
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    el.placeholder = tr(el.dataset.i18nPlaceholder);
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+    el.title = tr(el.dataset.i18nTitle);
+  });
+  document.querySelectorAll("[data-i18n-aria-label]").forEach((el) => {
+    el.setAttribute("aria-label", tr(el.dataset.i18nAriaLabel));
+  });
+}
+
 // ---------- Backend: Tauri, or the mock in a plain browser ----------
 const hasTauri =
   typeof window !== "undefined" &&
@@ -44,6 +473,7 @@ let settings = {
   confirm_delete: true,
   focus_today_date: null,
   focus_today_count: 0,
+  language: "English",
 };
 let dataPaths = { tasks: null, settings: null, attachments: null };
 let filter = "all"; // all | active | done (All view only)
@@ -91,11 +521,14 @@ function todayStr() {
   const day = String(d.getDate()).padStart(2, "0");
   return `${d.getFullYear()}-${m}-${day}`;
 }
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_SHORT = {
+  en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  fr: ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."],
+};
 function fmtDay(dateStr) {
   if (!dateStr) return "";
   const [y, m, d] = dateStr.split("-").map(Number);
-  return `${d} ${MONTHS[m - 1]}`;
+  return `${d} ${MONTHS_SHORT[language][m - 1]}`;
 }
 function fmtReminder(iso) {
   if (!iso) return "";
@@ -104,10 +537,14 @@ function fmtReminder(iso) {
 }
 // A duration in minutes, as a human would say it: 45 → "45 min",
 // 60 → "1h", 90 → "1h 30m", 120 → "2h".
+function percentText(n) {
+  return language === "fr" ? `${n} %` : `${n}%`;
+}
 function fmtMinutes(mins) {
   if (mins == null) return "";
   if (mins < 60) return `${mins} min`;
   const h = Math.floor(mins / 60), m = mins % 60;
+  if (language === "fr") return m === 0 ? `${h} h` : `${h} h ${m}`;
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 // One tag, cleaned up the same way the Rust backend does it: trim,
@@ -136,6 +573,64 @@ function normalizeTags(list) {
 function parseTagsField(value) {
   return normalizeTags(String(value || "").split(/[,\s]+/));
 }
+function priorityLabel(p) {
+  return tr(p || "Medium");
+}
+function recurrenceLabel(r) {
+  return tr(r || "None");
+}
+function categoryLabel(name) {
+  if (language !== "fr") return name;
+  if (name === "Work") return "Travail";
+  if (name === "Personal") return "Personnel";
+  if (name === "Other") return "Autre";
+  return name;
+}
+function categoryStored(label) {
+  if (language !== "fr") return label;
+  if (label === "Travail") return "Work";
+  if (label === "Personnel") return "Personal";
+  if (label === "Autre") return "Other";
+  return label;
+}
+function remainingLabel(active, done) {
+  if (language !== "fr") return `${active} remaining · ${done} done`;
+  return `${active} ${active === 1 ? "restante" : "restantes"} · ${done} ${done === 1 ? "terminée" : "terminées"}`;
+}
+function subLeftLabel(n) {
+  if (language !== "fr") return `${n} left`;
+  return `${n} restante${n === 1 ? "" : "s"}`;
+}
+function subProgressLabel(done, total, pct) {
+  return trn(total,
+    "{done}/{total} step · {pct}%",
+    "{done}/{total} steps · {pct}%",
+    { done, total, pct });
+}
+function taskCountLabel(n) {
+  return trn(n, "{n} task", "{n} tasks", { n });
+}
+function doneCountLabel(n) {
+  if (language === "fr") return `${n} ${n === 1 ? "terminée" : "terminées"}`;
+  return `${n} done`;
+}
+function openCountLabel(n) {
+  return language === "fr" ? `${n} en cours` : `${n} open`;
+}
+function archivedCountLabel(n) {
+  if (language === "fr") return `${n} ${n === 1 ? "archivée" : "archivées"}`;
+  return `${n} archived`;
+}
+function streakNote(n) {
+  if (language === "fr") return n === 1 ? "jour d'affilée" : "jours d'affilée";
+  return n === 1 ? "day in a row" : "days in a row";
+}
+function activityPhrase(done, days) {
+  if (language === "fr") {
+    return `${done} ${done === 1 ? "tâche terminée" : "tâches terminées"} sur ${days} ${days === 1 ? "jour actif" : "jours actifs"}`;
+  }
+  return `${done} ${done === 1 ? "task" : "tasks"} finished on ${days} ${days === 1 ? "active day" : "active days"}`;
+}
 function dueClass(due, done) {
   if (!due || done) return "";
   if (due < todayStr()) return "overdue";
@@ -156,19 +651,22 @@ function dueLabel(task) {
       const dt = new Date(rem);
       if (!Number.isNaN(dt.getTime()) && dt > new Date()) {
         const hours = Math.round((dt - new Date()) / 3600000);
-        if (hours >= 1) return `Due in ${hours}h`;
+        if (hours >= 1) return tr("Due in {hours}h", { hours });
         const mins = Math.max(1, Math.round((dt - new Date()) / 60000));
-        return `Due in ${mins}m`;
+        return tr("Due in {mins}m", { mins });
       }
     }
-    return "Due today";
+    return tr("Due today");
   }
-  if (due < todayStr()) return `Overdue · ${fmtDay(due)}`;
-  if (due === dateOffset(1)) return "Due tomorrow";
+  if (due < todayStr()) return tr("Overdue · {date}", { date: fmtDay(due) });
+  if (due === dateOffset(1)) return tr("Due tomorrow");
   const d = new Date(due + "T12:00:00");
   const days = Math.round((d - new Date(todayStr() + "T12:00:00")) / 86400000);
-  if (days <= 7) return `Due ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]}`;
-  return `Due ${fmtDay(due)}`;
+  if (days <= 7) {
+    const weekday = d.toLocaleDateString(localeTag(), { weekday: "short" });
+    return tr("Due {weekday}", { weekday });
+  }
+  return tr("Due {date}", { date: fmtDay(due) });
 }
 function priorityRank(p) {
   return p === "High" ? 0 : p === "Medium" ? 1 : 2;
@@ -186,14 +684,17 @@ function esc(s) {
 function showError(el, msg) {
   if (!msg) { el.hidden = true; el.textContent = ""; return; }
   el.hidden = false;
-  el.textContent = msg;
+  el.textContent = tr(String(msg));
+}
+function alertError(e) {
+  alert(tr(String(e)));
 }
 function greeting() {
   const h = new Date().getHours();
-  if (h >= 5 && h < 12) return "Good morning";
-  if (h >= 12 && h < 18) return "Good afternoon";
-  if (h >= 18 && h < 23) return "Good evening";
-  return "Good night";
+  if (h >= 5 && h < 12) return tr("Good morning");
+  if (h >= 12 && h < 18) return tr("Good afternoon");
+  if (h >= 18 && h < 23) return tr("Good evening");
+  return tr("Good night");
 }
 // One stable colour per category, for the sidebar list dots.
 const CAT_COLORS = ["#0f766e", "#d9930d", "#7c6bb3", "#2f9e57", "#3b82c4", "#c4537a"];
@@ -273,7 +774,7 @@ async function setTaskStatus(index, done, doing) {
   if (!tasks[index]) return;
   const task = { ...tasks[index], done, doing };
   try { tasks = await invoke("update_task", { index, task }); render(); }
-  catch (e) { alert(String(e)); }
+  catch (e) { alertError(e); }
 }
 
 // Archive a done task: it leaves every list and lives in the Archive
@@ -284,7 +785,7 @@ async function archiveTask(index) {
   if (!tasks[index]) return;
   const task = { ...tasks[index], archived: true };
   try { tasks = await invoke("update_task", { index, task }); render(); }
-  catch (e) { alert(String(e)); }
+  catch (e) { alertError(e); }
 }
 
 // Restore an archived task: it comes back to the Completed list,
@@ -293,7 +794,7 @@ async function restoreTask(index) {
   if (!tasks[index]) return;
   const task = { ...tasks[index], archived: false };
   try { tasks = await invoke("update_task", { index, task }); render(); }
-  catch (e) { alert(String(e)); }
+  catch (e) { alertError(e); }
 }
 
 // ---------- Streaks & stats ----------
@@ -317,7 +818,8 @@ function weekCounts(counts) {
     const ds = dateOffset(-i);
     // Noon avoids DST edges when finding the weekday.
     const weekday = new Date(ds + "T12:00:00").getDay();
-    out.push({ date: ds, label: "SMTWTFS"[weekday], count: counts[ds] || 0 });
+    const initials = language === "fr" ? "DLMMJVS" : "SMTWTFS";
+    out.push({ date: ds, label: initials[weekday], count: counts[ds] || 0 });
   }
   return out;
 }
@@ -342,11 +844,11 @@ function renderStats() {
   if (streak > 0) {
     line.appendChild(document.createTextNode("🔥 "));
     const b = document.createElement("b");
-    b.textContent = `${streak}-day streak`;
+    b.textContent = streakLabel(streak);
     line.appendChild(b);
-    line.appendChild(document.createTextNode(" — keep it going."));
+    line.appendChild(document.createTextNode(tr(" — keep it going.")));
   } else {
-    line.textContent = "No streak yet — finish one task today.";
+    line.textContent = tr("No streak yet — finish one task today.");
   }
 
   const week = weekCounts(counts);
@@ -360,7 +862,7 @@ function renderStats() {
     bar.className = "week-bar" + (i === week.length - 1 ? " today" : "");
     // A 0 day is a flat baseline, not a missing bar.
     bar.style.height = Math.max(3, Math.round((w.count / max) * 26)) + "px";
-    bar.title = `${w.count} done · ${fmtDay(w.date)}`;
+    bar.title = `${doneCountLabel(w.count)} · ${fmtDay(w.date)}`;
     col.appendChild(bar);
     const lab = document.createElement("div");
     lab.className = "week-lbl";
@@ -368,7 +870,7 @@ function renderStats() {
     col.appendChild(lab);
     chart.appendChild(col);
   });
-  $("week-cap").textContent = `Done this week: ${doneWeek}`;
+  $("week-cap").textContent = tr("Done this week: {n}", { n: doneWeek });
   renderFocusCap();
 }
 
@@ -380,7 +882,10 @@ function focusTodayCount() {
 }
 function renderFocusCap() {
   const n = focusTodayCount();
-  $("focus-cap").textContent = `Focus today: ${n} session${n === 1 ? "" : "s"}`;
+  $("focus-cap").textContent = trn(n,
+    "Focus today: {n} session",
+    "Focus today: {n} sessions",
+    { n });
 }
 async function recordFocusSession() {
   const today = todayStr();
@@ -456,8 +961,8 @@ function renderStatsView() {
 
   const delta = doneWeek - donePrev;
   const deltaNote = delta === 0
-    ? "Same as the previous 7 days"
-    : `${delta > 0 ? "+" : ""}${delta} vs the previous 7 days`;
+    ? tr("Same as the previous 7 days")
+    : tr("{delta} vs the previous 7 days", { delta: `${delta > 0 ? "+" : ""}${delta}` });
 
   // Heatmap: 30 days, Monday-first, one column per week.
   const start = days30[0].date;
@@ -470,11 +975,11 @@ function renderStatsView() {
   for (const d of days30) {
     const level = d.count === 0 ? 0 : d.count === 1 ? 1 : d.count <= 3 ? 2 : d.count <= 5 ? 3 : 4;
     const label = d.count === 0
-      ? `Nothing done on ${fmtDay(d.date)}`
-      : `${d.count} task${d.count === 1 ? "" : "s"} done on ${fmtDay(d.date)}`;
+      ? tr("Nothing done on {date}", { date: fmtDay(d.date) })
+      : trn(d.count, "{n} task done on {date}", "{n} tasks done on {date}", { date: fmtDay(d.date) });
     heatCells += `<div class="heat-cell l${level}${d.date === today ? " today" : ""}" title="${esc(label)}" aria-label="${esc(label)}"></div>`;
   }
-  const heatLabel = `${done30} tasks finished on ${activeDays} active days in the last 30 days`;
+  const heatLabel = tr("{activity} in the last 30 days", { activity: activityPhrase(done30, activeDays) });
 
   // One row per list: how much of it is done.
   const byList = {};
@@ -489,12 +994,14 @@ function renderStatsView() {
   const listRows = lists.slice(0, 5).map(([name, st]) => {
     const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
     return `<div class="stats-list-row">
-      <span class="name"><i class="dot" style="background:${catColor(name)}"></i>${esc(name)}</span>
+      <span class="name"><i class="dot" style="background:${catColor(name)}"></i>${esc(categoryLabel(name))}</span>
       <span class="num">${st.done}/${st.total}</span>
       <div class="bar"><i style="width:${pct}%"></i></div>
     </div>`;
   }).join("");
-  const moreLists = lists.length > 5 ? `<p class="stats-sub">+${lists.length - 5} more list${lists.length - 5 === 1 ? "" : "s"}</p>` : "";
+  const moreLists = lists.length > 5
+    ? `<p class="stats-sub">${trn(lists.length - 5, "+{n} more list", "+{n} more lists", { n: lists.length - 5 })}</p>`
+    : "";
 
   const topPace = Math.max(1, doneWeek, donePrev);
   const weekBar = (label, value, cls) => `<div class="stats-bar-row${cls ? " " + cls : ""}">
@@ -505,61 +1012,61 @@ function renderStatsView() {
 
   box.innerHTML = `
     <div class="stats-kpis">
-      ${statKpi("Done today", doneToday, dueToday.length ? `${dueDone} of ${dueToday.length} due today done` : "Nothing due today")}
-      ${statKpi("Last 7 days", doneWeek, deltaNote)}
-      ${statKpi("Current streak", streak, streak ? "day" + (streak === 1 ? "" : "s") + " in a row" : "finish one task to start")}
-      ${statKpi("Best streak", best, best ? "personal best" : "no history yet")}
+      ${statKpi(tr("Done today"), doneToday, dueToday.length ? tr("{done} of {total} due today done", { done: dueDone, total: dueToday.length }) : tr("Nothing due today"))}
+      ${statKpi(tr("Last 7 days"), doneWeek, deltaNote)}
+      ${statKpi(tr("Current streak"), streak, streak ? streakNote(streak) : tr("finish one task to start"))}
+      ${statKpi(tr("Best streak"), best, best ? tr("personal best") : tr("no history yet"))}
     </div>
 
     <div class="stats-panels">
       <section class="settings-card stats-activity">
         <div class="stats-card-head">
-          <h2>Activity</h2>
+          <h2>${esc(tr("Activity"))}</h2>
           <span class="stats-range">${esc(fmtDay(start))} – ${esc(fmtDay(today))}</span>
         </div>
         <p class="stats-sub">${done30 === 0
-          ? "No completions in the last 30 days yet."
-          : `${done30} task${done30 === 1 ? "" : "s"} finished on ${activeDays} active day${activeDays === 1 ? "" : "s"}.`}</p>
+          ? tr("No completions in the last 30 days yet.")
+          : activityPhrase(done30, activeDays) + "."}</p>
         <div class="heatmap-wrap">
           <div class="heatmap-days" aria-hidden="true">
-            <span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span>
+            <span>${esc(tr("Mon"))}</span><span></span><span>${esc(tr("Wed"))}</span><span></span><span>${esc(tr("Fri"))}</span><span></span><span></span>
           </div>
           <div class="heatmap" role="img" aria-label="${esc(heatLabel)}">${heatCells}</div>
         </div>
         <div class="heatmap-legend" aria-hidden="true">
-          <span>Less</span>
+          <span>${esc(tr("Less"))}</span>
           <span class="heat-cell l0"></span><span class="heat-cell l1"></span><span class="heat-cell l2"></span><span class="heat-cell l3"></span><span class="heat-cell l4"></span>
-          <span>More</span>
+          <span>${esc(tr("More"))}</span>
         </div>
       </section>
 
       <section class="settings-card stats-completion">
-        <h2>Completion</h2>
-        <div class="completion-ring" style="--pct:${rate}" role="img" aria-label="${rate}% of tasks done">
-          <div class="completion-hole"><b>${rate}%</b><span>done</span></div>
+        <h2>${esc(tr("Completion"))}</h2>
+        <div class="completion-ring" style="--pct:${rate}" role="img" aria-label="${esc(percentText(rate))} ${esc(tr("of tasks done"))}">
+          <div class="completion-hole"><b>${esc(percentText(rate))}</b><span>${esc(tr("done"))}</span></div>
         </div>
-        <p class="stats-sub">${totalDone} of ${total} task${total === 1 ? "" : "s"} done</p>
-        <p class="stats-sub">${open} open · ${archived} archived</p>
+        <p class="stats-sub">${trn(total, "{done} of {total} task done", "{done} of {total} tasks done", { done: totalDone, total })}</p>
+        <p class="stats-sub">${tr("{open} open · {archived}", { open: openCountLabel(open), archived: archivedCountLabel(archived) })}</p>
       </section>
     </div>
 
     <div class="stats-bottom">
       <section class="settings-card">
-        <h2>Momentum</h2>
+        <h2>${esc(tr("Momentum"))}</h2>
         <div class="stats-bars">
-          ${weekBar("Last 7 days", doneWeek)}
-          ${weekBar("Previous 7", donePrev, "prev")}
+          ${weekBar(tr("Last 7 days"), doneWeek)}
+          ${weekBar(tr("Previous 7"), donePrev, "prev")}
         </div>
         <p class="stats-sub">${deltaNote}.</p>
       </section>
 
       <section class="settings-card">
-        <h2>By list</h2>
-        ${listRows ? `<div class="stats-list">${listRows}</div>${moreLists}` : '<p class="stats-sub">No lists yet.</p>'}
+        <h2>${esc(tr("By list"))}</h2>
+        ${listRows ? `<div class="stats-list">${listRows}</div>${moreLists}` : `<p class="stats-sub">${esc(tr("No lists yet."))}</p>`}
       </section>
     </div>
 
-    <p class="stats-foot">Counts include archived tasks. Deleting a task also removes its history.</p>
+    <p class="stats-foot">${esc(tr("Counts include archived tasks. Deleting a task also removes its history."))}</p>
   `;
 }
 
@@ -640,7 +1147,7 @@ function render() {
   $("count-all").textContent = total;
   $("count-active").textContent = active;
   $("count-done").textContent = done;
-  $("footer-counts").textContent = `${active} remaining · ${done} done`;
+  $("footer-counts").textContent = remainingLabel(active, done);
 
   // Sidebar counts.
   $("side-count-today").textContent = activeList.filter(({ task }) => isDueToday(task)).length;
@@ -658,7 +1165,7 @@ function render() {
   const cats = [...new Set(activeList.map(({ task }) => task.category))].sort();
   const sel = $("category-filter");
   const current = categoryFilter;
-  sel.innerHTML = `<option value="All">All</option>` + cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  sel.innerHTML = `<option value="All">${esc(tr("All"))}</option>` + cats.map((c) => `<option value="${esc(c)}">${esc(categoryLabel(c))}</option>`).join("");
   sel.value = cats.includes(current) ? current : "All";
   categoryFilter = sel.value;
 
@@ -690,7 +1197,7 @@ function renderSideLists() {
   if (!cats.length) {
     const p = document.createElement("p");
     p.className = "side-empty";
-    p.textContent = "No lists yet.";
+    p.textContent = tr("No lists yet.");
     box.appendChild(p);
     return;
   }
@@ -704,7 +1211,7 @@ function renderSideLists() {
     b.appendChild(dot);
     const lbl = document.createElement("span");
     lbl.className = "lbl";
-    lbl.textContent = c;
+    lbl.textContent = categoryLabel(c);
     b.appendChild(lbl);
     const n = document.createElement("span");
     n.className = "count";
@@ -726,16 +1233,16 @@ function renderRing() {
   const pct = total === 0 ? 0 : Math.round((doneN / total) * 100);
   const C = 150.8; // 2 * PI * 24
   $("ring-arc").style.strokeDashoffset = String(C * (1 - pct / 100));
-  $("ring-pct").textContent = pct + "%";
-  $("ring-num").textContent = `${doneN} of ${total}`;
+  $("ring-pct").textContent = percentText(pct);
+  $("ring-num").textContent = tr("{done} of {total}", { done: doneN, total });
   $("ring-lbl").innerHTML = total === 0
-    ? "Nothing due today."
-    : `done today —<br><b>${total - doneN} to go.</b>`;
+    ? tr("Nothing due today.")
+    : tr("done today —<br><b>{n} to go.</b>", { n: total - doneN });
 }
 
 function renderHeader() {
   const now = new Date();
-  $("head-date").textContent = now.toLocaleDateString("en-GB", {
+  $("head-date").textContent = now.toLocaleDateString(localeTag(), {
     weekday: "long", day: "numeric", month: "long", year: "numeric",
   }).toUpperCase();
   // Header counts are over the active tasks — archived ones are not
@@ -753,15 +1260,18 @@ function renderHeader() {
   if (view === "today") {
     head.textContent = `${greeting()}, Youness.`;
     if (overdueN === 0 && todayN === 0) {
-      sub.textContent = "Nothing due today — you're all clear.";
+      sub.textContent = tr("Nothing due today — you're all clear.");
     } else {
       const big = bigOne();
-      let html = `You have <b>${todayN} task${todayN === 1 ? "" : "s"} today</b> and <b>${overdueN} overdue</b>.`;
+      let html = trn(todayN,
+        "You have <b>{n} task today</b> and <b>{overdue} overdue</b>.",
+        "You have <b>{n} tasks today</b> and <b>{overdue} overdue</b>.",
+        { overdue: overdueN });
       if (big) {
         const title = big.task.title.length > 48
           ? big.task.title.slice(0, 48) + "…"
           : big.task.title;
-        html += ` The big one is <b>${esc(title)}</b> — it goes first.`;
+        html += tr(" The big one is <b>{title}</b> — it goes first.", { title: esc(title) });
       }
       sub.innerHTML = html;
     }
@@ -772,57 +1282,57 @@ function renderHeader() {
     prog.hidden = false;
     $("head-progress-num").innerHTML = `${doneN}<span> / ${scopeTotal}</span>`;
     $("head-progress-bar").style.width = pct + "%";
-    $("head-progress-cap").textContent = `${pct}% of today done`;
+    $("head-progress-cap").textContent = tr("{pct}% of today done", { pct });
   } else if (view === "upcoming") {
-    head.textContent = "Upcoming";
+    head.textContent = tr("Upcoming");
     sub.textContent = upcomingN === 0
-      ? "Nothing scheduled after today."
-      : `${upcomingN} task${upcomingN === 1 ? "" : "s"} scheduled after today.`;
+      ? tr("Nothing scheduled after today.")
+      : trn(upcomingN, "{n} task scheduled after today.", "{n} tasks scheduled after today.");
     prog.hidden = true;
   } else if (view === "overdue") {
-    head.textContent = "Overdue";
+    head.textContent = tr("Overdue");
     head.classList.add("overdue-title");
     sub.textContent = overdueN === 0
-      ? "Nothing overdue — nice."
-      : `${overdueN} overdue task${overdueN === 1 ? "" : "s"} — oldest first.`;
+      ? tr("Nothing overdue — nice.")
+      : trn(overdueN, "{n} overdue task — oldest first.", "{n} overdue tasks — oldest first.");
     prog.hidden = true;
   } else if (view === "all") {
-    head.textContent = "All tasks";
-    sub.textContent = `${total} task${total === 1 ? "" : "s"} · ${done} done.`;
+    head.textContent = tr("All tasks");
+    sub.textContent = trn(total, "{n} task · {done}.", "{n} tasks · {done}.", { done: doneCountLabel(done) });
     prog.hidden = true;
   } else if (view === "completed") {
-    head.textContent = "Completed";
+    head.textContent = tr("Completed");
     sub.textContent = done === 0
-      ? "Nothing completed yet."
-      : `${done} done task${done === 1 ? "" : "s"}.`;
+      ? tr("Nothing completed yet.")
+      : trn(done, "{n} done task.", "{n} done tasks.", { n: done });
     prog.hidden = true;
   } else if (view === "board") {
-    head.textContent = "Board";
+    head.textContent = tr("Board");
     const todoN = activeList.filter(({ task }) => !task.done && !task.doing).length;
     const doingN = activeList.filter(({ task }) => !task.done && task.doing).length;
-    sub.textContent = `${todoN} to do · ${doingN} doing · ${done} done.`;
+    sub.textContent = tr("{todo} to do · {doing} doing · {done}.", { todo: todoN, doing: doingN, done: doneCountLabel(done) });
     prog.hidden = true;
   } else if (view === "archive") {
-    head.textContent = "Archive";
+    head.textContent = tr("Archive");
     const n = tasks.filter((t) => t.archived).length;
     sub.textContent = n === 0
-      ? "Nothing archived yet."
-      : `${n} archived task${n === 1 ? "" : "s"}.`;
+      ? tr("Nothing archived yet.")
+      : trn(n, "{n} archived task.", "{n} archived tasks.");
     prog.hidden = true;
   } else if (view === "calendar") {
-    head.textContent = "Calendar";
+    head.textContent = tr("Calendar");
     const prefix = `${calYear}-${String(calMonth + 1).padStart(2, "0")}`;
     const n = activeList.filter(({ task }) => task.due && task.due.startsWith(prefix)).length;
     sub.textContent = n === 0
-      ? `Nothing due in ${calMonthLabel(calYear, calMonth)}.`
-      : `${n} task${n === 1 ? "" : "s"} due in ${calMonthLabel(calYear, calMonth)}.`;
+      ? tr("Nothing due in {month}.", { month: calMonthLabel(calYear, calMonth) })
+      : trn(n, "{n} task due in {month}.", "{n} tasks due in {month}.", { month: calMonthLabel(calYear, calMonth) });
     prog.hidden = true;
   } else if (view === "stats") {
-    head.textContent = "Statistics";
+    head.textContent = tr("Statistics");
     const allDone = tasks.filter((t) => t.done).length;
     sub.textContent = allDone === 0
-      ? "Finish a task and the numbers start here."
-      : `${allDone} task${allDone === 1 ? "" : "s"} finished so far, archive included.`;
+      ? tr("Finish a task and the numbers start here.")
+      : trn(allDone, "{n} task finished so far, archive included.", "{n} tasks finished so far, archive included.");
     prog.hidden = true;
   }
   // Day load: only on the Today view, and only when at least one
@@ -832,7 +1342,7 @@ function renderHeader() {
   const loadEl = $("head-load");
   if (view === "today" && load > 0) {
     loadEl.hidden = false;
-    loadEl.innerHTML = `Today's load: <b>${fmtMinutes(load)}</b>`;
+    loadEl.innerHTML = tr("Today's load: <b>{load}</b>", { load: fmtMinutes(load) });
   } else {
     loadEl.hidden = true;
   }
@@ -893,7 +1403,7 @@ function groupSection(title, countText, isOverdueGroup, items, withFocusBtn) {
     const fb = document.createElement("button");
     fb.className = "focus-btn";
     fb.type = "button";
-    fb.textContent = "▶ Focus this one";
+    fb.textContent = tr("▶ Focus this one");
     fb.addEventListener("click", () => openFocus(items[0].index));
     head.appendChild(fb);
   }
@@ -919,27 +1429,27 @@ function renderToday() {
   const upcoming = tagged(all.filter(({ task }) => isUpcoming(task)));
   const noDue = tagged(all.filter(({ task }) => !task.due));
   if (overdue.length) {
-    box.appendChild(groupSection("Overdue", `${overdue.length} task${overdue.length === 1 ? "" : "s"}`, true, sortedByPriorityThenDue(overdue), true));
+    box.appendChild(groupSection(tr("Overdue"), taskCountLabel(overdue.length), true, sortedByPriorityThenDue(overdue), true));
   }
   const doneToday = today.filter(({ task }) => task.done).length;
   // The Today group always shows — except when a tag filter leaves
   // it empty, where a "0 tasks" heading would just be noise.
   if (today.length || !tagFilter) {
     box.appendChild(groupSection(
-      "Today",
-      `${today.length} task${today.length === 1 ? "" : "s"} · ${doneToday} done`,
+      tr("Today"),
+      trn(today.length, "{n} task · {done}", "{n} tasks · {done}", { done: doneCountLabel(doneToday) }),
       false, sortedByPriorityThenDue(today), false));
   }
   if (upcoming.length) {
-    box.appendChild(groupSection("Upcoming", `${upcoming.length} task${upcoming.length === 1 ? "" : "s"}`, false, sortedByPriorityThenDue(upcoming), false));
+    box.appendChild(groupSection(tr("Upcoming"), taskCountLabel(upcoming.length), false, sortedByPriorityThenDue(upcoming), false));
   }
   if (noDue.length) {
-    box.appendChild(groupSection("No due date", `${noDue.length} task${noDue.length === 1 ? "" : "s"}`, false, sortedByPriorityThenDue(noDue), false));
+    box.appendChild(groupSection(tr("No due date"), taskCountLabel(noDue.length), false, sortedByPriorityThenDue(noDue), false));
   }
   if (!overdue.length && !today.length && !upcoming.length && !noDue.length) {
     box.appendChild(emptyNote(tagFilter
-      ? `No tasks with #${tagFilter} here.`
-      : "Nothing due — add a task above and it will show up here."));
+      ? tr("No tasks with #{tag} here.", { tag: tagFilter })
+      : tr("Nothing due — add a task above and it will show up here.")));
   }
 }
 
@@ -949,18 +1459,19 @@ function renderUpcoming() {
   const list = tagged(activeIndexed().filter(({ task }) => isUpcoming(task)));
   if (!list.length) {
     box.appendChild(emptyNote(tagFilter
-      ? `No tasks with #${tagFilter} scheduled after today.`
-      : "Nothing scheduled after today."));
+      ? tr("No tasks with #{tag} scheduled after today.", { tag: tagFilter })
+      : tr("Nothing scheduled after today.")));
     return;
   }
   const byDate = {};
   for (const item of list) (byDate[item.task.due] = byDate[item.task.due] || []).push(item);
   for (const d of Object.keys(byDate).sort()) {
     const items = sortedByPriorityThenDue(byDate[d]);
-    const label = new Date(d + "T12:00:00").toLocaleDateString("en-GB", {
+    let label = new Date(d + "T12:00:00").toLocaleDateString(localeTag(), {
       weekday: "long", day: "numeric", month: "short",
     });
-    box.appendChild(groupSection(label, `${items.length} task${items.length === 1 ? "" : "s"}`, false, items, false));
+    label = label.charAt(0).toUpperCase() + label.slice(1);
+    box.appendChild(groupSection(label, taskCountLabel(items.length), false, items, false));
   }
 }
 
@@ -970,8 +1481,8 @@ function renderOverdue() {
   const list = sortedByPriorityThenDue(tagged(activeIndexed().filter(({ task }) => isOverdue(task))));
   if (!list.length) {
     box.appendChild(emptyNote(tagFilter
-      ? `No overdue tasks with #${tagFilter}.`
-      : "Nothing overdue — nice."));
+      ? tr("No overdue tasks with #{tag}.", { tag: tagFilter })
+      : tr("Nothing overdue — nice.")));
     return;
   }
   const cards = document.createElement("div");
@@ -996,8 +1507,8 @@ function renderAll() {
   if (activeN === 0) $("empty-state").hidden = false;
   if (!list.length && activeN) {
     box.appendChild(emptyNote(tagFilter
-      ? `No tasks with #${tagFilter} match.`
-      : "No tasks match this filter."));
+      ? tr("No tasks with #{tag} match.", { tag: tagFilter })
+      : tr("No tasks match this filter.")));
   }
   for (const { task, index } of list) {
     box.appendChild(taskCard(task, index));
@@ -1011,8 +1522,8 @@ function renderCompleted() {
   const list = tagged(activeIndexed().filter(({ task }) => task.done));
   if (!list.length) {
     box.appendChild(emptyNote(tagFilter
-      ? `No completed tasks with #${tagFilter}.`
-      : "Nothing completed yet."));
+      ? tr("No completed tasks with #{tag}.", { tag: tagFilter })
+      : tr("Nothing completed yet.")));
     return;
   }
   const cards = document.createElement("div");
@@ -1027,10 +1538,10 @@ function renderCompleted() {
   const btn = document.createElement("button");
   btn.className = "btn btn-ghost btn-small";
   btn.type = "button";
-  btn.textContent = "Clear completed";
+  btn.textContent = tr("Clear completed");
   btn.addEventListener("click", async () => {
     try { tasks = await invoke("clear_completed", {}); render(); }
-    catch (e) { alert(String(e)); }
+    catch (e) { alertError(e); }
   });
   foot.appendChild(btn);
   box.appendChild(foot);
@@ -1045,11 +1556,11 @@ function renderBoard() {
   const box = $("view-board");
   box.innerHTML = "";
   const cols = [
-    { status: "todo", title: "To do", empty: "Nothing to do.",
+    { status: "todo", title: tr("To do"), empty: tr("Nothing to do."),
       items: activeIndexed().filter(({ task }) => taskStatus(task) === "todo") },
-    { status: "doing", title: "Doing", empty: "Nothing in progress.",
+    { status: "doing", title: tr("Doing"), empty: tr("Nothing in progress."),
       items: activeIndexed().filter(({ task }) => taskStatus(task) === "doing") },
-    { status: "done", title: "Done", empty: "Nothing done yet.",
+    { status: "done", title: tr("Done"), empty: tr("Nothing done yet."),
       items: activeIndexed().filter(({ task }) => taskStatus(task) === "done") },
   ];
   const wrap = document.createElement("div");
@@ -1131,10 +1642,10 @@ function renderArchive() {
   });
   if (!list.length) {
     box.appendChild(emptyNote(archiveSearchText
-      ? `No archived tasks match “${archiveSearchText}”.`
+      ? tr("No archived tasks match “{query}”.", { query: archiveSearchText })
       : tagFilter
-        ? `No archived tasks with #${tagFilter}.`
-        : "Nothing archived yet."));
+        ? tr("No archived tasks with #{tag}.", { tag: tagFilter })
+        : tr("Nothing archived yet.")));
     return;
   }
   const cards = document.createElement("div");
@@ -1152,9 +1663,16 @@ function renderArchive() {
 // Morocco/Europe. Archived tasks never appear here (they live in
 // the Archive view); the tag filter does not apply either — the
 // calendar is the whole list, by due date, like the board.
-const CAL_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const CAL_MONTHS = ["January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December"];
+const CAL_WEEKDAYS = {
+  en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+  fr: ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"],
+};
+const CAL_MONTHS = {
+  en: ["January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"],
+  fr: ["janvier", "février", "mars", "avril", "mai", "juin",
+    "juillet", "août", "septembre", "octobre", "novembre", "décembre"],
+};
 function calDateStr(y, m, d) {
   const mm = String(m + 1).padStart(2, "0");
   const dd = String(d).padStart(2, "0");
@@ -1169,7 +1687,7 @@ function calFirstOffset(y, m) {
   return (new Date(y, m, 1).getDay() + 6) % 7;
 }
 function calMonthLabel(y, m) {
-  return `${CAL_MONTHS[m]} ${y}`;
+  return `${CAL_MONTHS[language][m]} ${y}`;
 }
 function calShift(delta) {
   calMonth += delta;
@@ -1203,8 +1721,8 @@ function renderCalendar() {
   const prev = document.createElement("button");
   prev.className = "cal-nav-btn";
   prev.type = "button";
-  prev.textContent = "‹ Prev";
-  prev.setAttribute("aria-label", "Previous month");
+  prev.textContent = tr("‹ Prev");
+  prev.setAttribute("aria-label", tr("Previous month"));
   prev.addEventListener("click", () => calShift(-1));
   nav.appendChild(prev);
   const title = document.createElement("h2");
@@ -1214,21 +1732,21 @@ function renderCalendar() {
   const next = document.createElement("button");
   next.className = "cal-nav-btn";
   next.type = "button";
-  next.textContent = "Next ›";
-  next.setAttribute("aria-label", "Next month");
+  next.textContent = tr("Next ›");
+  next.setAttribute("aria-label", tr("Next month"));
   next.addEventListener("click", () => calShift(1));
   nav.appendChild(next);
   const todayBtn = document.createElement("button");
   todayBtn.className = "cal-nav-btn cal-today-btn";
   todayBtn.type = "button";
-  todayBtn.textContent = "Today";
+  todayBtn.textContent = tr("Today");
   todayBtn.addEventListener("click", calGoToday);
   nav.appendChild(todayBtn);
   box.appendChild(nav);
 
   const weekRow = document.createElement("div");
   weekRow.className = "cal-weekdays";
-  for (const w of CAL_WEEKDAYS) {
+  for (const w of CAL_WEEKDAYS[language]) {
     const s = document.createElement("span");
     s.className = "cal-weekday";
     s.textContent = w;
@@ -1264,7 +1782,7 @@ function renderCalendar() {
     if (dateStr === calSelected) cell.classList.add("selected");
     cell.setAttribute("role", "button");
     cell.tabIndex = 0;
-    cell.setAttribute("aria-label", new Date(dateStr + "T12:00:00").toLocaleDateString("en-GB", {
+    cell.setAttribute("aria-label", new Date(dateStr + "T12:00:00").toLocaleDateString(localeTag(), {
       weekday: "long", day: "numeric", month: "long",
     }));
     const num = document.createElement("span");
@@ -1289,7 +1807,7 @@ function renderCalendar() {
     if (items.length > 3) {
       const more = document.createElement("span");
       more.className = "cal-more";
-      more.textContent = `+${items.length - 3} more`;
+      more.textContent = tr("+{n} more", { n: items.length - 3 });
       cell.appendChild(more);
     }
     // Clicking an entry selects its day too — the click bubbles
@@ -1324,7 +1842,7 @@ function renderCalendar() {
       if (tasks[from].due === dateStr) return;
       const updated = { ...tasks[from], due: dateStr };
       try { tasks = await invoke("update_task", { index: from, task: updated }); calSelected = dateStr; render(); }
-      catch (err) { alert(String(err)); }
+      catch (err) { alertError(err); }
     });
     grid.appendChild(cell);
   }
@@ -1333,9 +1851,10 @@ function renderCalendar() {
   // The selected day, below the grid: full cards + a quick add.
   const panel = document.createElement("section");
   panel.className = "cal-day";
-  const selLabel = new Date(calSelected + "T12:00:00").toLocaleDateString("en-GB", {
+  let selLabel = new Date(calSelected + "T12:00:00").toLocaleDateString(localeTag(), {
     weekday: "long", day: "numeric", month: "long",
   });
+  selLabel = selLabel.charAt(0).toUpperCase() + selLabel.slice(1);
   const items = sortedByPriorityThenDue(
     activeIndexed().filter(({ task }) => task.due === calSelected)
   );
@@ -1347,12 +1866,12 @@ function renderCalendar() {
   const n = document.createElement("span");
   n.className = "n";
   n.textContent = items.length === 0
-    ? "no tasks"
-    : `${items.length} task${items.length === 1 ? "" : "s"}`;
+    ? tr("no tasks")
+    : taskCountLabel(items.length);
   head.appendChild(n);
   panel.appendChild(head);
   if (!items.length) {
-    panel.appendChild(emptyNote("Nothing due this day."));
+    panel.appendChild(emptyNote(tr("Nothing due this day.")));
   } else {
     const cards = document.createElement("div");
     cards.className = "cards";
@@ -1371,12 +1890,12 @@ function renderCalendar() {
   input.id = "cal-add-input";
   input.className = "field-input";
   input.type = "text";
-  input.placeholder = `Add a task for ${fmtDay(calSelected)} — try “Call mom 9am”`;
-  input.setAttribute("aria-label", `Add a task for ${selLabel}`);
+  input.placeholder = tr("Add a task for {date} — try “Call mom 9am”", { date: fmtDay(calSelected) });
+  input.setAttribute("aria-label", tr("Add a task for {date}", { date: selLabel }));
   const addBtn = document.createElement("button");
   addBtn.className = "btn btn-small";
   addBtn.type = "submit";
-  addBtn.textContent = "Add";
+  addBtn.textContent = tr("Add");
   form.append(input, addBtn);
   panel.appendChild(form);
   const err = document.createElement("p");
@@ -1387,7 +1906,7 @@ function renderCalendar() {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const parsed = parseQuickAdd(input.value);
-    if (!parsed.title) { showError(err, "Type a task name first."); return; }
+    if (!parsed.title) { showError(err, tr("Type a task name first.")); return; }
     try {
       tasks = await invoke("add_task", {
         input: {
@@ -1430,7 +1949,7 @@ function buildChips(task) {
   }
   const cat = document.createElement("span");
   cat.className = "chip chip-cat";
-  cat.textContent = task.category;
+  cat.textContent = categoryLabel(task.category);
   chips.appendChild(cat);
   const prio = document.createElement("span");
   prio.className = "chip";
@@ -1438,7 +1957,7 @@ function buildChips(task) {
   dot.className = "dot";
   dot.style.background = priorityHex(task.priority);
   prio.appendChild(dot);
-  prio.appendChild(document.createTextNode(task.priority));
+  prio.appendChild(document.createTextNode(priorityLabel(task.priority)));
   chips.appendChild(prio);
   if (task.estimate_minutes) {
     const est = document.createElement("span");
@@ -1454,8 +1973,8 @@ function buildChips(task) {
     t.className = "chip chip-tag" + (tagFilter === tag ? " active" : "");
     t.type = "button";
     t.textContent = "#" + tag;
-    t.title = tagFilter === tag ? "Clear the tag filter" : `Show only #${tag} tasks`;
-    t.setAttribute("aria-label", `Filter by tag ${tag}`);
+    t.title = tagFilter === tag ? tr("Clear the tag filter") : tr("Show only #{tag} tasks", { tag });
+    t.setAttribute("aria-label", tr("Filter by tag {tag}", { tag }));
     t.addEventListener("click", () => {
       tagFilter = tagFilter === tag ? null : tag;
       render();
@@ -1471,7 +1990,7 @@ function buildChips(task) {
   if (task.recurrence && task.recurrence !== "None") {
     const rec = document.createElement("span");
     rec.className = "chip";
-    rec.textContent = "↻ " + task.recurrence;
+    rec.textContent = "↻ " + recurrenceLabel(task.recurrence);
     chips.appendChild(rec);
   }
   return chips;
@@ -1490,7 +2009,7 @@ function taskCard(task, index, opts) {
 
   const grip = document.createElement("span");
   grip.className = "grip";
-  grip.title = "Drag to reorder";
+  grip.title = tr("Drag to reorder");
   grip.textContent = "⠿";
   card.appendChild(grip);
 
@@ -1498,7 +2017,7 @@ function taskCard(task, index, opts) {
     const check = document.createElement("button");
     check.className = "check" + (task.done ? " on" : "");
     check.type = "button";
-    check.setAttribute("aria-label", task.done ? "Mark as not done" : "Mark as done");
+    check.setAttribute("aria-label", task.done ? tr("Mark as not done") : tr("Mark as done"));
     check.innerHTML = task.done
       ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>'
       : "";
@@ -1509,7 +2028,7 @@ function taskCard(task, index, opts) {
       if (check.disabled) return;
       check.disabled = true;
       try { tasks = await invoke("toggle_task", { index }); render(); }
-      catch (e) { alert(String(e)); }
+      catch (e) { alertError(e); }
       finally { check.disabled = false; }
     });
     card.appendChild(check);
@@ -1531,7 +2050,9 @@ function taskCard(task, index, opts) {
   if (isArchive) {
     const doneLine = document.createElement("p");
     doneLine.className = "done-line";
-    doneLine.textContent = task.completed_at ? `Done ${fmtDay(task.completed_at)}` : "Done";
+    doneLine.textContent = task.completed_at
+      ? tr("Done {date}", { date: fmtDay(task.completed_at) })
+      : tr("Done");
     body.appendChild(doneLine);
   }
 
@@ -1545,7 +2066,7 @@ function taskCard(task, index, opts) {
       const link = document.createElement("button");
       link.className = "more-link";
       link.type = "button";
-      link.textContent = expandedDesc.has(index) ? "less" : "more";
+      link.textContent = expandedDesc.has(index) ? tr("less") : tr("more");
       link.addEventListener("click", () => {
         if (expandedDesc.has(index)) expandedDesc.delete(index);
         else expandedDesc.add(index);
@@ -1595,7 +2116,7 @@ function taskCard(task, index, opts) {
     const line = document.createElement("div");
     line.className = "sub";
     const a = document.createElement("span");
-    a.textContent = `${doneCount}/${subs.length} steps · ${pct}%`;
+    a.textContent = subProgressLabel(doneCount, subs.length, pct);
     line.appendChild(a);
     const bar = document.createElement("span");
     bar.className = "bar";
@@ -1604,7 +2125,7 @@ function taskCard(task, index, opts) {
     bar.appendChild(fill);
     line.appendChild(bar);
     const b = document.createElement("span");
-    b.textContent = subs.length - doneCount === 0 ? "all done" : `${subs.length - doneCount} left`;
+    b.textContent = subs.length - doneCount === 0 ? tr("all done") : subLeftLabel(subs.length - doneCount);
     line.appendChild(b);
     body.appendChild(line);
   }
@@ -1626,7 +2147,7 @@ function taskCard(task, index, opts) {
       if (box.disabled) return;
       box.disabled = true;
       try { tasks = await invoke("toggle_subtask", { index, subIndex: si }); render(); }
-      catch (e) { box.checked = !box.checked; alert(String(e)); }
+      catch (e) { box.checked = !box.checked; alertError(e); }
       finally { box.disabled = false; }
     });
     line.appendChild(box);
@@ -1637,12 +2158,12 @@ function taskCard(task, index, opts) {
     del.type = "button";
     del.className = "subtask-del";
     del.textContent = "✕";
-    del.title = "Remove this step";
-    del.setAttribute("aria-label", "Remove step");
+    del.title = tr("Remove this step");
+    del.setAttribute("aria-label", tr("Remove step"));
     del.addEventListener("click", async (e) => {
       e.preventDefault();
       try { tasks = await invoke("delete_subtask", { index, subIndex: si }); render(); }
-      catch (err) { alert(String(err)); }
+      catch (err) { alertError(err); }
     });
     line.appendChild(del);
     line.addEventListener("dragstart", (e) => {
@@ -1667,7 +2188,7 @@ function taskCard(task, index, opts) {
       reordered.splice(si, 0, moved);
       const updated = { ...task, subtasks: reordered };
       try { tasks = await invoke("update_task", { index, task: updated }); render(); }
-      catch (err) { alert(String(err)); }
+      catch (err) { alertError(err); }
     });
     body.appendChild(line);
   }
@@ -1677,14 +2198,14 @@ function taskCard(task, index, opts) {
     addRow.className = "subtask-add";
     const input = document.createElement("input");
     input.type = "text";
-    input.placeholder = "+ Add a step...";
-    input.setAttribute("aria-label", "Add a step");
+    input.placeholder = tr("+ Add a step...");
+    input.setAttribute("aria-label", tr("Add a step"));
     input.addEventListener("keydown", async (e) => {
       if (e.key !== "Enter") return;
       const title = input.value.trim();
       if (!title) return;
       try { tasks = await invoke("add_subtask", { index, title }); render(); }
-      catch (err) { alert(String(err)); }
+      catch (err) { alertError(err); }
     });
     addRow.appendChild(input);
     body.appendChild(addRow);
@@ -1701,9 +2222,9 @@ function taskCard(task, index, opts) {
     const restoreBtn = document.createElement("button");
     restoreBtn.className = "status-btn";
     restoreBtn.type = "button";
-    restoreBtn.textContent = "Restore";
-    restoreBtn.title = "Bring this task back to the Completed list";
-    restoreBtn.setAttribute("aria-label", "Restore task");
+    restoreBtn.textContent = tr("Restore");
+    restoreBtn.title = tr("Bring this task back to the Completed list");
+    restoreBtn.setAttribute("aria-label", tr("Restore task"));
     restoreBtn.addEventListener("click", async () => { await restoreTask(index); });
     actions.appendChild(restoreBtn);
   } else {
@@ -1713,9 +2234,9 @@ function taskCard(task, index, opts) {
       const startBtn = document.createElement("button");
       startBtn.className = "status-btn" + (task.doing ? " on" : "");
       startBtn.type = "button";
-      startBtn.textContent = task.doing ? "Stop" : "Start";
-      startBtn.title = task.doing ? "Stop working on this task" : "Start working on this task";
-      startBtn.setAttribute("aria-label", task.doing ? "Stop working on this task" : "Start working on this task");
+      startBtn.textContent = task.doing ? tr("Stop") : tr("Start");
+      startBtn.title = task.doing ? tr("Stop working on this task") : tr("Start working on this task");
+      startBtn.setAttribute("aria-label", task.doing ? tr("Stop working on this task") : tr("Start working on this task"));
       startBtn.addEventListener("click", async () => {
         await setTaskStatus(index, false, !task.doing);
       });
@@ -1727,9 +2248,9 @@ function taskCard(task, index, opts) {
     const tplBtn = document.createElement("button");
     tplBtn.className = "status-btn";
     tplBtn.type = "button";
-    tplBtn.textContent = "Template";
-    tplBtn.title = "Save this task as a template";
-    tplBtn.setAttribute("aria-label", "Save this task as a template");
+    tplBtn.textContent = tr("Template");
+    tplBtn.title = tr("Save this task as a template");
+    tplBtn.setAttribute("aria-label", tr("Save this task as a template"));
     tplBtn.addEventListener("click", async () => {
       if (await saveTaskAsTemplate(task)) {
         renderTemplateMenu();
@@ -1743,25 +2264,25 @@ function taskCard(task, index, opts) {
       const archBtn = document.createElement("button");
       archBtn.className = "status-btn";
       archBtn.type = "button";
-      archBtn.textContent = "Archive";
-      archBtn.title = "Move this task to the Archive";
-      archBtn.setAttribute("aria-label", "Archive task");
+      archBtn.textContent = tr("Archive task");
+      archBtn.title = tr("Move this task to the Archive");
+      archBtn.setAttribute("aria-label", tr("Archive task"));
       archBtn.addEventListener("click", async () => { await archiveTask(index); });
       actions.appendChild(archBtn);
     }
     const focusBtn = document.createElement("button");
     focusBtn.className = "status-btn focus-action";
     focusBtn.type = "button";
-    focusBtn.title = "Focus on this task";
-    focusBtn.setAttribute("aria-label", "Focus on this task");
-    focusBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Focus';
+    focusBtn.title = tr("Focus on this task");
+    focusBtn.setAttribute("aria-label", tr("Focus on this task"));
+    focusBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> ' + esc(tr("Focus"));
     focusBtn.addEventListener("click", () => openFocus(index));
     actions.appendChild(focusBtn);
     const editBtn = document.createElement("button");
     editBtn.className = "icon-btn";
     editBtn.type = "button";
-    editBtn.title = "Edit";
-    editBtn.setAttribute("aria-label", "Edit task");
+    editBtn.title = tr("Edit");
+    editBtn.setAttribute("aria-label", tr("Edit task"));
     editBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
     editBtn.addEventListener("click", () => openEdit(index));
     actions.appendChild(editBtn);
@@ -1769,8 +2290,8 @@ function taskCard(task, index, opts) {
   const delBtn = document.createElement("button");
   delBtn.className = "icon-btn danger";
   delBtn.type = "button";
-  delBtn.title = "Delete";
-  delBtn.setAttribute("aria-label", "Delete task");
+  delBtn.title = tr("Delete");
+  delBtn.setAttribute("aria-label", tr("Delete task"));
   delBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
   delBtn.addEventListener("click", () => askDelete(index));
   actions.appendChild(delBtn);
@@ -1822,7 +2343,7 @@ function taskCard(task, index, opts) {
         tasks = await invoke("move_task", { from, to });
         sortMode = "Manual";
         render();
-      } catch (err) { alert(String(err)); }
+      } catch (err) { alertError(err); }
     });
   }
 
@@ -1852,7 +2373,7 @@ async function loadThumbnails(list) {
 
 async function openAttachment(storedName) {
   try { await invoke("open_attachment", { storedName }); }
-  catch (e) { alert(String(e)); }
+  catch (e) { alertError(e); }
 }
 
 // ---------- Focus view + Pomodoro timer ----------
@@ -1885,28 +2406,28 @@ function updateTimerDisplay() {
   const done = pomo.phase === "done";
   const num = $("timer-num"), lbl = $("timer-lbl"), arc = $("timer-arc");
   if (done) {
-    num.textContent = "Done";
-    lbl.textContent = "round complete";
+    num.textContent = tr("Done");
+    lbl.textContent = tr("round complete");
     arc.style.strokeDashoffset = String(POMO_RING_C);
-    $("focus-eyebrow").textContent = "ALL 4 SESSIONS DONE";
+    $("focus-eyebrow").textContent = tr("ALL 4 SESSIONS DONE");
   } else {
     num.textContent = fmtMs(remaining);
-    lbl.textContent = pomo.phase === "break" ? "break — breathe" : "left in this session";
+    lbl.textContent = pomo.phase === "break" ? tr("break — breathe") : tr("left in this session");
     const frac = pomo.lengthMs > 0
       ? Math.min(1, Math.max(0, remaining / pomo.lengthMs))
       : 0;
     arc.style.strokeDashoffset = String(POMO_RING_C * (1 - frac));
     $("focus-eyebrow").textContent = pomo.phase === "break"
-      ? `BREAK · POMODORO ${pomo.session} OF ${POMO_ROUNDS} DONE`
-      : `FOCUS · POMODORO ${pomo.session} OF ${POMO_ROUNDS}`;
+      ? tr("BREAK · POMODORO {n} OF {total} DONE", { n: pomo.session, total: POMO_ROUNDS })
+      : tr("FOCUS · POMODORO {n} OF {total}", { n: pomo.session, total: POMO_ROUNDS });
   }
   const pauseBtn = $("timer-pause");
   pauseBtn.disabled = done;
-  pauseBtn.textContent = pomo.running ? "❚❚ Pause" : "▶ Resume";
+  pauseBtn.textContent = pomo.running ? tr("❚❚ Pause") : tr("▶ Resume");
   $("timer-add").disabled = done;
   const skipBtn = $("timer-skip");
   skipBtn.disabled = done || pomo.phase !== "break";
-  skipBtn.title = pomo.phase === "break" ? "" : "Only during a break";
+  skipBtn.title = pomo.phase === "break" ? "" : tr("Only during a break");
   $("timer-restart").hidden = !done;
   const note = $("timer-note");
   if (pomo.note) {
@@ -1916,8 +2437,8 @@ function updateTimerDisplay() {
     note.hidden = true;
   }
   $("focus-timer-svg").setAttribute("aria-label", done
-    ? "Pomodoro round complete"
-    : `${fmtMs(remaining)} left in this session`);
+    ? tr("Pomodoro round complete")
+    : tr("{time} left in this session", { time: fmtMs(remaining) }));
 }
 // One tick (every 250 ms): refresh the display, and move to the next
 // phase when the current session runs out.
@@ -1933,14 +2454,14 @@ function pomoTick() {
       pomo.running = false;
       pomo.endAt = null;
       pomo.remainingMs = 0;
-      pomo.note = "Round complete — nice work.";
+      pomo.note = tr("Round complete — nice work.");
     } else {
       pomo.phase = "break";
       pomo.lengthMs = POMO_BREAK_MS;
       pomo.remainingMs = POMO_BREAK_MS;
       pomo.endAt = Date.now() + POMO_BREAK_MS;
       pomo.running = true;
-      pomo.note = "Session done — take a 5-minute break.";
+      pomo.note = tr("Session done — take a 5-minute break.");
     }
   } else {
     pomo.session += 1;
@@ -1949,7 +2470,7 @@ function pomoTick() {
     pomo.remainingMs = POMO_WORK_MS;
     pomo.endAt = Date.now() + POMO_WORK_MS;
     pomo.running = true;
-    pomo.note = "Break over — back to it.";
+    pomo.note = tr("Break over — back to it.");
   }
   updateTimerDisplay();
 }
@@ -1988,7 +2509,7 @@ function pomoSkipBreak() {
   pomo.lengthMs = POMO_WORK_MS;
   pomo.remainingMs = POMO_WORK_MS;
   pomo.endAt = pomo.running ? Date.now() + POMO_WORK_MS : null;
-  pomo.note = "Break over — back to it.";
+  pomo.note = tr("Break over — back to it.");
   updateTimerDisplay();
 }
 function pomoRestartRound() {
@@ -2035,7 +2556,7 @@ function renderFocus() {
     const pct = Math.round((doneCount / subs.length) * 100);
     const prog = document.createElement("p");
     prog.className = "focus-steps-prog";
-    prog.textContent = `${doneCount}/${subs.length} steps · ${pct}%`;
+    prog.textContent = subProgressLabel(doneCount, subs.length, pct);
     box.appendChild(prog);
     const ul = document.createElement("ul");
     ul.className = "steps";
@@ -2046,10 +2567,10 @@ function renderFocus() {
       b.className = "box" + (sub.done ? " on" : "");
       b.type = "button";
       b.textContent = sub.done ? "✓" : "";
-      b.setAttribute("aria-label", sub.done ? "Mark step as not done" : "Mark step as done");
+      b.setAttribute("aria-label", sub.done ? tr("Mark step as not done") : tr("Mark step as done"));
       b.addEventListener("click", async () => {
         try { tasks = await invoke("toggle_subtask", { index: focusIndex, subIndex: si }); render(); }
-        catch (e) { alert(String(e)); }
+        catch (e) { alertError(e); }
       });
       li.appendChild(b);
       const span = document.createElement("span");
@@ -2063,19 +2584,19 @@ function renderFocus() {
   const doneBtn = document.createElement("button");
   doneBtn.className = "done-btn";
   doneBtn.type = "button";
-  doneBtn.textContent = task.done ? "✓ Mark not done" : "✓ Mark done";
+  doneBtn.textContent = task.done ? tr("✓ Mark not done") : tr("✓ Mark done");
   doneBtn.addEventListener("click", async () => {
     try {
       tasks = await invoke("toggle_task", { index: focusIndex });
       pomo = null; // marking the focused task done stops and resets the timer
       closeFocus();
-    } catch (e) { alert(String(e)); }
+    } catch (e) { alertError(e); }
   });
   box.appendChild(doneBtn);
   const next = nextUp(focusIndex);
   $("focus-next").innerHTML = next
-    ? `Next up: <b>${esc(next.task.title)}</b>`
-    : "Nothing next — you're clear.";
+    ? tr("Next up: <b>{title}</b>", { title: esc(next.task.title) })
+    : tr("Nothing next — you're clear.");
   updateTimerDisplay();
 }
 
@@ -2091,7 +2612,7 @@ function renderPendingAttachments() {
     const x = document.createElement("button");
     x.type = "button";
     x.textContent = "×";
-    x.setAttribute("aria-label", "Remove attachment");
+    x.setAttribute("aria-label", tr("Remove attachment"));
     x.addEventListener("click", () => {
       pendingAttachments.splice(i, 1);
       renderPendingAttachments();
@@ -2322,8 +2843,8 @@ function parseQuickAdd(text) {
 // A short label for a due date in the quick-add preview.
 function quickDueLabel(due) {
   if (!due) return "";
-  if (due === todayStr()) return "today";
-  if (due === dateOffset(1)) return "tomorrow";
+  if (due === todayStr()) return tr("today");
+  if (due === dateOffset(1)) return tr("tomorrow");
   return fmtDay(due);
 }
 
@@ -2335,9 +2856,11 @@ function updateQuickPreview() {
   if (!el) return;
   const parsed = parseQuickAdd($("new-title").value);
   const parts = [];
-  if (parsed.due) parts.push("Due " + quickDueLabel(parsed.due));
-  if (parsed.reminder) parts.push("Reminder " + parsed.reminder.slice(11));
-  if (parsed.priority) parts.push(parsed.priority + " priority");
+  if (parsed.due) parts.push(tr("Due {date}", { date: quickDueLabel(parsed.due) }));
+  if (parsed.reminder) parts.push(tr("Reminder {time}", { time: parsed.reminder.slice(11) }));
+  if (parsed.priority) {
+    parts.push(parsed.priority === "High" ? tr("High priority") : tr("Low priority"));
+  }
   if (parsed.tags && parsed.tags.length) parts.push(parsed.tags.map((t) => "#" + t).join(" "));
   if (!parts.length) { el.hidden = true; el.textContent = ""; return; }
   el.hidden = false;
@@ -2349,7 +2872,7 @@ async function submitAdd(e) {
   const rawTitle = $("new-title").value;
   const parsed = parseQuickAdd(rawTitle);
   const category = $("new-category").value === "__custom"
-    ? $("new-custom-category").value
+    ? categoryStored($("new-custom-category").value.trim()) || "Other"
     : $("new-category").value;
   const estVal = $("new-estimate").value;
   // Hand-set values win over parsed words: the Due/Reminder fields
@@ -2404,12 +2927,12 @@ function askDelete(index) {
   if (!tasks[index]) return;
   if (!settings.confirm_delete) { doDelete(index); return; }
   pendingDeleteIndex = index;
-  $("confirm-text").textContent = `Delete "${tasks[index].title}"?`;
+  $("confirm-text").textContent = tr('Delete "{title}"?', { title: tasks[index].title });
   $("confirm-dialog").showModal();
 }
 async function doDelete(index) {
   try { tasks = await invoke("delete_task", { index }); render(); }
-  catch (e) { alert(String(e)); }
+  catch (e) { alertError(e); }
 }
 
 // ---------- Edit dialog ----------
@@ -2463,7 +2986,7 @@ function openEdit(index) {
   $("edit-description").value = task.description || "";
   $("edit-due").value = task.due || "";
   $("edit-priority").value = task.priority;
-  $("edit-category").value = task.category;
+  $("edit-category").value = categoryLabel(task.category);
   $("edit-reminder").value = isoToPicker(task.reminder);
   $("edit-recurrence").value = task.recurrence;
   setEstimateSelect($("edit-estimate"), task.estimate_minutes);
@@ -2499,13 +3022,13 @@ function renderEditAttachments() {
     const openBtn = document.createElement("button");
     openBtn.className = "btn btn-ghost btn-small";
     openBtn.type = "button";
-    openBtn.textContent = "Open";
+    openBtn.textContent = tr("Open");
     openBtn.addEventListener("click", () => openAttachment(att.stored_name));
     row.appendChild(openBtn);
     const rm = document.createElement("button");
     rm.className = "btn btn-ghost btn-small";
     rm.type = "button";
-    rm.textContent = "Remove";
+    rm.textContent = tr("Remove");
     rm.addEventListener("click", () => {
       editAttachments.splice(i, 1);
       renderEditAttachments();
@@ -2533,7 +3056,7 @@ function renderEditSubtasks() {
     rm.className = "icon-btn danger";
     rm.type = "button";
     rm.textContent = "×";
-    rm.setAttribute("aria-label", "Delete step");
+    rm.setAttribute("aria-label", tr("Delete step"));
     rm.addEventListener("click", () => {
       editSubtasks.splice(i, 1);
       renderEditSubtasks();
@@ -2548,12 +3071,12 @@ function renderEditSubtasks() {
 // template", so both see the same checks.
 function editFormErrors() {
   const title = $("edit-title").value.trim();
-  if (!title) return "Type a task name first.";
+  if (!title) return tr("Type a task name first.");
   const due = $("edit-due").value.trim();
-  if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return "Use YYYY-MM-DD for the due date.";
+  if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return tr("Use YYYY-MM-DD for the due date.");
   const reminderSpace = pickerToSpace($("edit-reminder").value.trim());
   if (reminderSpace && !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(reminderSpace)) {
-    return "Pick a valid reminder date and time.";
+    return tr("Pick a valid reminder date and time.");
   }
   return null;
 }
@@ -2572,7 +3095,7 @@ function buildTaskFromEditForm() {
     doing: status === "doing",
     due: $("edit-due").value.trim() || null,
     priority: $("edit-priority").value,
-    category: $("edit-category").value.trim() || "Other",
+    category: categoryStored($("edit-category").value.trim()) || "Other",
     description: $("edit-description").value,
     attachments: editAttachments,
     reminder: pickerToIso($("edit-reminder").value.trim()),
@@ -2630,14 +3153,18 @@ async function saveEditAsTemplate() {
 // "Work · #review · ~30 min · due in 7 days".
 function templateSummary(t) {
   const parts = [];
-  if (t.category) parts.push(t.category);
+  if (t.category) parts.push(categoryLabel(t.category));
   const tags = (t.tags || []).map((tag) => "#" + tag);
   if (tags.length) parts.push(tags.join(" "));
   if (t.estimate_minutes) parts.push("~" + fmtMinutes(t.estimate_minutes));
   if (t.due_offset_days != null) {
-    parts.push(t.due_offset_days === 0 ? "due today" : `due in ${t.due_offset_days} days`);
+    parts.push(t.due_offset_days === 0
+      ? tr("due today")
+      : trn(t.due_offset_days, "due in {n} day", "due in {n} days", { n: t.due_offset_days }));
   }
-  if (t.recurrence && t.recurrence !== "None") parts.push("repeats " + t.recurrence.toLowerCase());
+  if (t.recurrence && t.recurrence !== "None") {
+    parts.push(tr("Repeats: {recurrence}", { recurrence: recurrenceLabel(t.recurrence) }));
+  }
   return parts.join(" · ");
 }
 
@@ -2707,7 +3234,7 @@ async function saveTaskAsTemplate(task, errorEl) {
     return true;
   } catch (err) {
     if (errorEl) showError(errorEl, String(err));
-    else alert(String(err));
+    else alertError(err);
     return false;
   }
 }
@@ -2717,7 +3244,7 @@ async function useTemplate(name) {
     tasks = await invoke("use_template", { name });
     $("template-menu").hidden = true;
     render();
-  } catch (e) { alert(String(e)); }
+  } catch (e) { alertError(e); }
 }
 
 async function deleteTemplate(name) {
@@ -2725,7 +3252,7 @@ async function deleteTemplate(name) {
     templates = await invoke("delete_template", { name });
     renderTemplateMenu();
     renderTemplateList();
-  } catch (e) { alert(String(e)); }
+  } catch (e) { alertError(e); }
 }
 
 // The Templates menu, next to the add bar: one row per template,
@@ -2737,7 +3264,7 @@ function renderTemplateMenu() {
   if (!templates.length) {
     const p = document.createElement("p");
     p.className = "template-menu-empty";
-    p.textContent = "No templates yet — save one from a task.";
+    p.textContent = tr("No templates yet — save one from a task.");
     menu.appendChild(p);
     return;
   }
@@ -2799,7 +3326,7 @@ function renderTemplateList() {
     const del = document.createElement("button");
     del.className = "btn btn-ghost btn-small";
     del.type = "button";
-    del.textContent = "Delete";
+    del.textContent = tr("Delete");
     del.addEventListener("click", () => deleteTemplate(tpl.name));
     row.appendChild(del);
     list.appendChild(row);
@@ -2808,9 +3335,10 @@ function renderTemplateList() {
 
 // ---------- Settings ----------
 function renderSettings() {
+  $("set-language").value = language === "fr" ? "French" : "English";
   $("set-theme").value = settings.theme;
   $("set-default-priority").value = settings.default_priority;
-  $("set-default-category").value = settings.default_category;
+  $("set-default-category").value = categoryLabel(settings.default_category);
   $("set-default-sort").value = settings.default_sort;
   $("set-confirm-delete").checked = settings.confirm_delete;
   $("path-tasks").textContent = dataPaths.tasks || "—";
@@ -2821,16 +3349,18 @@ function renderSettings() {
 
 async function saveSettingsFromForm() {
   settings = {
+    ...settings,
     theme: $("set-theme").value,
     default_priority: $("set-default-priority").value,
-    default_category: $("set-default-category").value.trim() || "Work",
+    default_category: categoryStored($("set-default-category").value.trim()) || "Work",
     default_sort: $("set-default-sort").value,
     confirm_delete: $("set-confirm-delete").checked,
+    language: language === "fr" ? "French" : "English",
   };
   try {
     await invoke("save_settings", { settings });
     applyTheme();
-  } catch (e) { alert(String(e)); }
+  } catch (e) { alertError(e); }
 }
 
 // ---------- Quick search (Ctrl+K) ----------
@@ -2864,11 +3394,11 @@ function renderPaletteResults() {
   box.innerHTML = "";
   const matches = paletteMatches(q);
   if (!q.trim()) {
-    box.innerHTML = `<p class="palette-empty">Type to search all your tasks.</p>`;
+    box.innerHTML = `<p class="palette-empty">${esc(tr("Type to search all your tasks."))}</p>`;
     return;
   }
   if (!matches.length) {
-    box.innerHTML = `<p class="palette-empty">No task matches "${esc(q)}".</p>`;
+    box.innerHTML = `<p class="palette-empty">${esc(tr('No task matches "{query}".', { query: q }))}</p>`;
     return;
   }
   paletteSelected = Math.max(0, Math.min(paletteSelected, matches.length - 1));
@@ -2882,7 +3412,7 @@ function renderPaletteResults() {
     row.appendChild(t);
     const meta = document.createElement("span");
     meta.className = "palette-meta";
-    meta.textContent = [task.category, task.due ? fmtDay(task.due) : "", task.done ? "Done" : ""].filter(Boolean).join(" · ");
+    meta.textContent = [categoryLabel(task.category), task.due ? fmtDay(task.due) : "", task.done ? tr("Done") : ""].filter(Boolean).join(" · ");
     row.appendChild(meta);
     row.addEventListener("click", () => jumpToTask(index));
     box.appendChild(row);
@@ -2969,6 +3499,7 @@ function mockStore() {
     settings: {
       theme: "System", default_priority: "Medium", default_category: "Work",
       default_sort: "Priority", confirm_delete: true,
+      focus_today_date: null, focus_today_count: 0, language: "English",
     },
     // One sample template, so the menu has something to show.
     templates: [
@@ -3211,6 +3742,7 @@ async function mockInvoke(cmd, args) {
 
 // ---------- Wire up ----------
 function init() {
+  applyLanguage();
   $("add-form").addEventListener("submit", submitAdd);
   $("new-title").addEventListener("input", () => {
     showError($("add-error"), null);
@@ -3292,7 +3824,7 @@ function init() {
       if (!path) return;
       pendingAttachments.push({ path, name: path.split("/").pop() });
       renderPendingAttachments();
-    } catch (e) { alert(String(e)); }
+    } catch (e) { alertError(e); }
   });
 
   document.querySelectorAll(".filter-tab").forEach((btn) => {
@@ -3328,7 +3860,7 @@ function init() {
   $("archive-search").addEventListener("input", (e) => { archiveSearchText = e.target.value; render(); });
   $("btn-clear-completed").addEventListener("click", async () => {
     try { tasks = await invoke("clear_completed", {}); render(); }
-    catch (e) { alert(String(e)); }
+    catch (e) { alertError(e); }
   });
 
   // Sidebar views.
@@ -3345,6 +3877,7 @@ function init() {
   $("timer-skip").addEventListener("click", pomoSkipBreak);
   $("timer-restart").addEventListener("click", pomoRestartRound);
   setInterval(pomoTick, 250);
+  $("set-language").addEventListener("change", (e) => setLanguage(e.target.value));
 ["set-theme","set-default-priority","set-default-category","set-default-sort","set-confirm-delete"]
     .forEach((id) => $(id).addEventListener("change", saveSettingsFromForm));
   $("btn-export").addEventListener("click", async () => {
@@ -3352,8 +3885,8 @@ function init() {
       const path = await invoke("export_tasks", {});
       const note = $("export-note");
       note.hidden = false;
-      note.textContent = "Exported to " + path;
-    } catch (e) { alert(String(e)); }
+      note.textContent = tr("Exported to {path}", { path });
+    } catch (e) { alertError(e); }
   });
   $("btn-import").addEventListener("click", async () => {
     try {
@@ -3363,14 +3896,18 @@ function init() {
       tasks = await invoke("import_tasks", { path });
       const note = $("export-note");
       note.hidden = false;
-      note.textContent = `Imported ${tasks.length - before} task${tasks.length - before === 1 ? "" : "s"} from ${path.split("/").pop()}.`;
+      const count = tasks.length - before;
+      note.textContent = trn(count,
+        "Imported {n} task from {file}.",
+        "Imported {n} tasks from {file}.",
+        { n: count, file: path.split("/").pop() });
       render();
-    } catch (e) { alert(String(e)); }
+    } catch (e) { alertError(e); }
   });
   $("btn-clear-all").addEventListener("click", async () => {
-    if (!window.confirm("Delete every task? This cannot be undone.")) return;
+    if (!window.confirm(tr("Delete every task? This cannot be undone."))) return;
     try { tasks = await invoke("clear_all", {}); render(); }
-    catch (e) { alert(String(e)); }
+    catch (e) { alertError(e); }
   });
 
   $("edit-form").addEventListener("submit", saveEdit);
@@ -3406,7 +3943,7 @@ function init() {
         });
       }
       renderEditAttachments();
-    } catch (e) { alert(String(e)); }
+    } catch (e) { alertError(e); }
   });
   $("edit-subtask-add").addEventListener("click", () => {
     const title = $("edit-subtask-input").value.trim();
@@ -3430,6 +3967,9 @@ function init() {
       const state = await invoke("get_state", {});
       tasks = state.tasks || [];
       settings = { ...settings, ...(state.settings || {}) };
+      language = settings.language === "French" ? "fr" : "en";
+      try { localStorage.setItem("todo.language", language); } catch (_) {}
+      applyLanguage();
       sortMode = settings.default_sort || "Priority";
       try { dataPaths = await invoke("get_data_paths", {}); } catch (_) {}
       try { templates = await invoke("get_templates", {}); } catch (_) { templates = []; }
