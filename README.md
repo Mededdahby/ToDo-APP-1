@@ -11,12 +11,13 @@ build` away on those machines.
 ![Kanban board](docs/screenshots/board.png)
 ![Calendar view](docs/screenshots/calendar.png)
 ![Focus mode](docs/screenshots/focus.png)
+![Statistics](docs/screenshots/stats.png)
 
 ## The interface
 
 A dark sidebar holds the views — Today, Upcoming, Overdue, All tasks,
-Completed, Board, Archive, Calendar — plus your lists (categories) and
-a streak line with a weekly chart. The main area opens on Today: a
+Completed, Board, Archive, Calendar, Statistics — plus your lists
+(categories) and a streak line with a weekly chart. The main area opens on Today: a
 greeting, how much of today is done, and your tasks grouped into
 Overdue, Today, Upcoming, and No due date, so nothing undated
 disappears. Light, dark, and system themes.
@@ -88,6 +89,15 @@ The sidebar shows your current streak (consecutive days with at least
 one task done) and a 7-day chart of completed tasks, plus how many you
 finished today and this week. Archived tasks still count toward the
 history — deleting one removes its completion from the stats.
+
+## Statistics
+
+The Statistics view turns the same completion dates into a wider
+picture: done today, the last 7 days, current and best streak, a
+30-day activity heatmap, a completion ring, a week-over-week
+comparison, and a done-per-list breakdown. Counts include archived
+tasks; deleting a task removes its completion from the history, so
+the numbers always match the tasks the app still has.
 
 ## Time estimates
 
