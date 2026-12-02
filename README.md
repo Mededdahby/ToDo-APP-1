@@ -269,8 +269,8 @@ download either:
 - `To Do_<version>_x64_en-US.msi` — the MSI installer.
 
 Run it. The build is not code-signed, so Windows SmartScreen may warn:
-choose **More info → Run anyway**. The installer creates Start-menu and
-desktop shortcuts.
+choose **More info → Run anyway**. The installer creates a Start-menu
+shortcut.
 
 ### Option B — build the installer on your PC
 
@@ -318,7 +318,8 @@ as the `todo-app-windows-nsis` artifact, so you do not need a local Rust
 toolchain.
 
 The **Release** workflow (`.github/workflows/release.yml`) runs when a
-version tag is pushed:
+version tag is pushed. Bump the version in `src-tauri/tauri.conf.json`
+and `src-tauri/Cargo.toml` first, then tag the same version:
 
 ```sh
 git tag v0.2.1
