@@ -197,7 +197,12 @@ fn delete_task(state: State<'_, SharedState>, index: usize) -> Result<Vec<Task>,
 }
 
 // Tick a task done (or back to not done). A recurring task that is
-// ticked done spawns its next occurrence, like the old app did.
+// ticked done spawns its next occurrence — but only once: if the
+// next occurrence is already waiting (the task was ticked, unticked
+// and ticked again), no second copy is made. Unticking takes back
+// the pending occurrence the completion created, so a task never
+// multiplies from being ticked back and forth. One task, one
+// completion, one next occurrence.
 #[tauri::command]
 fn toggle_task(state: State<'_, SharedState>, index: usize) -> Result<Vec<Task>, String> {
     let mut state = state.lock().unwrap();
@@ -205,10 +210,42 @@ fn toggle_task(state: State<'_, SharedState>, index: usize) -> Result<Vec<Task>,
         return Err("That task is no longer there.".to_string());
     }
     let today = task::today();
+    let was_done = state.tasks[index].done;
     state.tasks[index].toggle_done(today);
     if state.tasks[index].done {
+        // Ticked done: spawn the next occurrence, unless it is
+        // already waiting (same title, same repeat, same next due
+        // date, not done yet).
         if let Some(next) = state.tasks[index].next_occurrence(today) {
-            state.tasks.push(next);
+            let exists = state.tasks.iter().any(|t| {
+                !t.done
+                    && !t.archived
+                    && t.title == next.title
+                    && t.recurrence == next.recurrence
+                    && t.due == next.due
+            });
+            if !exists {
+                state.tasks.push(next);
+            }
+        }
+    } else if was_done {
+        // Unticked: take back the pending occurrence this completion
+        // created, so the task is a single task again. Only the
+        // still-pending one is removed — a completed or edited
+        // occurrence is the user's own work and stays.
+        if let Some(next) = state.tasks[index].next_occurrence(today) {
+            if let Some(pos) = state.tasks.iter().position(|t| {
+                !t.done
+                    && !t.archived
+                    && t.title == next.title
+                    && t.recurrence == next.recurrence
+                    && t.due == next.due
+            }) {
+                // Never remove the task itself.
+                if pos != index {
+                    state.tasks.remove(pos);
+                }
+            }
         }
     }
     state.save_tasks();
@@ -344,10 +381,27 @@ fn remove_attachment(
 }
 
 // Open an attached file with the system's default app (xdg-open).
+// The attachments folder path for a stored name. A stored name is
+// a plain file name the backend made when the file was stored
+// ("name-1234567890.png") — it never contains a folder. Anything
+// with a separator or ".." in it is rejected, so a crafted task
+// file (for example one loaded through Import) cannot make the app
+// open or read a file outside the attachments folder.
+fn attachment_path(stored_name: &str) -> Option<std::path::PathBuf> {
+    if stored_name.is_empty()
+        || stored_name.contains('/')
+        || stored_name.contains('\\')
+        || stored_name.contains("..")
+    {
+        return None;
+    }
+    task::attachments_dir().map(|d| d.join(stored_name))
+}
+
 #[tauri::command]
 fn open_attachment(stored_name: String) -> Result<(), String> {
-    let Some(path) = task::attachments_dir().map(|d| d.join(&stored_name)) else {
-        return Err("The attachments folder is not known.".to_string());
+    let Some(path) = attachment_path(&stored_name) else {
+        return Err("That attachment cannot be opened.".to_string());
     };
     open::that(path).map_err(|_| "Could not open that file.".to_string())
 }
@@ -357,8 +411,8 @@ fn open_attachment(stored_name: String) -> Result<(), String> {
 // error (the page shows those by name instead).
 #[tauri::command]
 fn attachment_thumbnail(stored_name: String) -> Result<String, String> {
-    let Some(path) = task::attachments_dir().map(|d| d.join(&stored_name)) else {
-        return Err("The attachments folder is not known.".to_string());
+    let Some(path) = attachment_path(&stored_name) else {
+        return Err("That attachment cannot be read.".to_string());
     };
     let img = image::open(&path).map_err(|_| "Not an image.".to_string())?;
     let thumb = img.thumbnail(192, 192);
@@ -397,6 +451,13 @@ fn export_tasks(state: State<'_, SharedState>) -> Result<String, String> {
 // a task with an empty title, is rejected with a plain error.
 #[tauri::command]
 fn import_tasks(state: State<'_, SharedState>, path: String) -> Result<Vec<Task>, String> {
+    // A task list is small. Refuse anything absurd before reading it
+    // into memory, so a huge or wrong file cannot stall the app.
+    const MAX_IMPORT_BYTES: u64 = 10 * 1024 * 1024;
+    let meta = std::fs::metadata(&path).map_err(|_| "Could not read that file.".to_string())?;
+    if meta.len() > MAX_IMPORT_BYTES {
+        return Err("That file is too large to be a task list.".to_string());
+    }
     let text = std::fs::read_to_string(&path)
         .map_err(|_| "Could not read that file.".to_string())?;
     let mut imported: Vec<Task> =

@@ -723,6 +723,7 @@ function taskStatus(t) {
 // gains) its completion date, not done has none. The whole task goes
 // back so nothing else about it is lost.
 async function setTaskStatus(index, done, doing) {
+  if (!tasks[index]) return;
   const task = { ...tasks[index], done, doing };
   try { tasks = await invoke("update_task", { index, task }); render(); }
   catch (e) { alert(String(e)); }
@@ -733,6 +734,7 @@ async function setTaskStatus(index, done, doing) {
 // archiving is reversible. Only a done task can be archived: the
 // backend (and the mock) ignores the flag on a task that is not done.
 async function archiveTask(index) {
+  if (!tasks[index]) return;
   const task = { ...tasks[index], archived: true };
   try { tasks = await invoke("update_task", { index, task }); render(); }
   catch (e) { alert(String(e)); }
@@ -741,6 +743,7 @@ async function archiveTask(index) {
 // Restore an archived task: it comes back to the Completed list,
 // done, with the completion date it had.
 async function restoreTask(index) {
+  if (!tasks[index]) return;
   const task = { ...tasks[index], archived: false };
   try { tasks = await invoke("update_task", { index, task }); render(); }
   catch (e) { alert(String(e)); }
@@ -759,9 +762,9 @@ function completionCounts() {
   }
   return counts;
 }
-// The last 7 days, oldest first: { date, label, count }.
-function weekCounts() {
-  const counts = completionCounts();
+// The last 7 days, oldest first: { date, label, count }. Takes the
+// counts map so it is computed once per render, not once per caller.
+function weekCounts(counts) {
   const out = [];
   for (let i = 6; i >= 0; i--) {
     const ds = dateOffset(-i);
@@ -773,8 +776,8 @@ function weekCounts() {
 }
 // Consecutive days with at least one completion, ending today — or
 // yesterday, if nothing is done yet today (the streak is still alive).
-function computeStreak() {
-  const counts = completionCounts();
+// Takes the counts map so it is computed once per render.
+function computeStreak(counts) {
   let cursor = counts[todayStr()] ? 0 : (counts[dateOffset(-1)] ? -1 : null);
   if (cursor === null) return 0;
   let streak = 0;
@@ -785,7 +788,7 @@ function renderStats() {
   const counts = completionCounts();
   let doneWeek = 0;
   for (let i = 0; i < 7; i++) doneWeek += counts[dateOffset(-i)] || 0;
-  const streak = computeStreak();
+  const streak = computeStreak(counts);
 
   const line = $("streak-line");
   line.innerHTML = "";
@@ -799,7 +802,7 @@ function renderStats() {
     line.textContent = "No streak yet — finish one task today.";
   }
 
-  const week = weekCounts();
+  const week = weekCounts(counts);
   const max = Math.max(1, ...week.map((w) => w.count));
   const chart = $("week-chart");
   chart.innerHTML = "";
@@ -1182,10 +1185,13 @@ function groupSection(title, countText, isOverdueGroup, items, withFocusBtn) {
 function renderToday() {
   const box = $("view-today");
   box.innerHTML = "";
-  const overdue = tagged(activeIndexed().filter(({ task }) => isOverdue(task)));
-  const today = tagged(activeIndexed().filter(({ task }) => isDueToday(task)));
-  const upcoming = tagged(activeIndexed().filter(({ task }) => isUpcoming(task)));
-  const noDue = tagged(activeIndexed().filter(({ task }) => !task.due));
+  // One pass over the active tasks, split into the four groups —
+  // instead of re-scanning the whole list once per group.
+  const all = activeIndexed();
+  const overdue = tagged(all.filter(({ task }) => isOverdue(task)));
+  const today = tagged(all.filter(({ task }) => isDueToday(task)));
+  const upcoming = tagged(all.filter(({ task }) => isUpcoming(task)));
+  const noDue = tagged(all.filter(({ task }) => !task.due));
   if (overdue.length) {
     box.appendChild(groupSection("Overdue", `${overdue.length} task${overdue.length === 1 ? "" : "s"}`, true, sortedByPriorityThenDue(overdue), true));
   }
@@ -2669,6 +2675,7 @@ async function submitAdd(e) {
 // ---------- Delete (with confirm when the setting says so) ----------
 let pendingDeleteIndex = null;
 function askDelete(index) {
+  if (!tasks[index]) return;
   if (!settings.confirm_delete) { doDelete(index); return; }
   pendingDeleteIndex = index;
   $("confirm-text").textContent = `Delete "${tasks[index].title}"?`;
@@ -2723,6 +2730,7 @@ function dateOffset(days) {
 function openEdit(index) {
   editIndex = index;
   const task = tasks[index];
+  if (!task) return;
   editAttachments = (task.attachments || []).map((a) => ({ ...a }));
   editSubtasks = (task.subtasks || []).map((s) => ({ ...s }));
   $("edit-title").value = task.title;
@@ -3329,29 +3337,45 @@ async function mockInvoke(cmd, args) {
       return ok(m.tasks);
     case "toggle_task": {
       const t = m.tasks[args.index];
+      const wasDone = t.done;
       t.done = !t.done;
       // Stamp the day it was finished; unticking clears the stamp.
       // A done task is never doing — and a task that is not done
       // cannot be archived.
       if (t.done) { t.completed_at = todayStr(); t.doing = false; }
       else { t.completed_at = null; t.archived = false; }
+      // Recurring: the next occurrence is spawned once only, and
+      // unticking takes it back — so a task never multiplies from
+      // being ticked back and forth. Mirrors the real backend.
+      const nextDueFor = (task) => {
+        const base = task.due ? new Date(task.due + "T12:00:00") : new Date();
+        if (task.recurrence === "Daily") base.setDate(base.getDate() + 1);
+        if (task.recurrence === "Weekly") base.setDate(base.getDate() + 7);
+        if (task.recurrence === "Monthly") base.setMonth(base.getMonth() + 1);
+        return base.toISOString().slice(0, 10);
+      };
+      const pendingOccurrence = (task) => m.tasks.findIndex((o, i) =>
+        i !== args.index && !o.done && !o.archived
+        && o.title === task.title && o.recurrence === task.recurrence
+        && o.due === nextDueFor(task));
       if (t.done && t.recurrence !== "None") {
-        const next = JSON.parse(JSON.stringify(t));
-        next.done = false;
-        // The new occurrence has not been started yet.
-        next.doing = false;
-        next.reminder_fired = false;
-        // The new occurrence has not been done yet, and it is not
-        // filed away.
-        next.completed_at = null;
-        next.archived = false;
-        next.subtasks = next.subtasks.map((s) => ({ title: s.title, done: false }));
-        const base = next.due ? new Date(next.due + "T12:00:00") : new Date();
-        if (next.recurrence === "Daily") base.setDate(base.getDate() + 1);
-        if (next.recurrence === "Weekly") base.setDate(base.getDate() + 7);
-        if (next.recurrence === "Monthly") base.setMonth(base.getMonth() + 1);
-        next.due = base.toISOString().slice(0, 10);
-        m.tasks.push(next);
+        if (pendingOccurrence(t) === -1) {
+          const next = JSON.parse(JSON.stringify(t));
+          next.done = false;
+          // The new occurrence has not been started yet.
+          next.doing = false;
+          next.reminder_fired = false;
+          // The new occurrence has not been done yet, and it is not
+          // filed away.
+          next.completed_at = null;
+          next.archived = false;
+          next.subtasks = next.subtasks.map((s) => ({ title: s.title, done: false }));
+          next.due = nextDueFor(t);
+          m.tasks.push(next);
+        }
+      } else if (!t.done && wasDone && t.recurrence !== "None") {
+        const pos = pendingOccurrence(t);
+        if (pos !== -1) m.tasks.splice(pos, 1);
       }
       return ok(m.tasks);
     }
