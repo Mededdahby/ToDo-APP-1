@@ -461,14 +461,14 @@ window.addEventListener("error", (e) => {
 const $ = (id) => document.getElementById(id);
 
 // ---------- Backend: Tauri, or the mock in a plain browser ----------
-const isTauri =
+const hasTauri =
   typeof window !== "undefined" &&
   window.__TAURI__ &&
   window.__TAURI__.core &&
   typeof window.__TAURI__.core.invoke === "function";
 
 function invoke(cmd, args) {
-  if (isTauri) return window.__TAURI__.core.invoke(cmd, args || {});
+  if (hasTauri) return window.__TAURI__.core.invoke(cmd, args || {});
   return mockInvoke(cmd, args || {});
 }
 
@@ -3372,7 +3372,7 @@ function init() {
     try {
       const path = await invoke("pick_file", {});
       if (!path) return;
-      if (isTauri) {
+      if (hasTauri) {
         tasks = await invoke("attach_to_task", { index: editIndex, source: path });
         const task = tasks[editIndex];
         editAttachments = (task.attachments || []).map((a) => ({ ...a }));
