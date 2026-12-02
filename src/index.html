@@ -72,7 +72,6 @@
 
       <form class="add-card" id="add-form" autocomplete="off">
         <div class="addbar">
-          <button class="plus" type="submit" aria-label="Add task">+</button>
           <input class="add-name" id="new-title" type="text" placeholder="Add a task — try “Call mom tomorrow 9am”" aria-label="Task name">
           <button class="btn btn-ghost btn-small" id="btn-attach" type="button" title="Attach a file">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
@@ -81,6 +80,7 @@
           <button class="btn btn-ghost btn-small" id="btn-templates" type="button" title="Create a task from a saved template">
             Templates
           </button>
+          <button class="add-submit" type="submit">Add task</button>
           <span class="hint">Press <kbd>n</kbd> for a new task</span>
         </div>
         <div class="template-menu" id="template-menu" hidden></div>
@@ -98,11 +98,7 @@
           <span class="field-label">Description</span>
           <textarea class="field-input" id="new-description" rows="2" placeholder="Description (optional)..."></textarea>
         </label>
-        <button class="details-toggle" id="btn-details" type="button" aria-expanded="false">
-          <span class="details-toggle-label">Details — due, priority, category, reminder, repeat, estimate, tags</span>
-          <span class="details-toggle-chevron" aria-hidden="true">▾</span>
-        </button>
-        <div class="add-details" id="add-details" hidden>
+        <div class="add-details" id="add-details">
           <div class="details-grid">
             <label class="field">
               <span class="field-label">Due</span>
@@ -285,10 +281,17 @@
       <div class="settings-card about">
         <h2>About</h2>
         <p class="about-name">To Do <span class="about-version">0.1.1</span></p>
-        <p>Built with Rust and Tauri.</p>
         <p>By Youness Eddahby.</p>
-        <p><a href="https://github.com/younesseddahby/ToDo-APP" target="_blank" rel="noreferrer">github.com/younesseddahby/ToDo-APP</a></p>
+        <p class="about-links">
+          <a href="https://github.com/younesseddahby/ToDo-APP" target="_blank" rel="noreferrer" aria-label="Source code on GitHub" title="Source code on GitHub">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.34.95.1-.74.4-1.25.72-1.53-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.1 11.1 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.35.77 1.05.77 2.12 0 1.53-.01 2.76-.01 3.14 0 .31.21.67.8.56A10.52 10.52 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          </a>
+          <a href="mailto:youness@eddahby.dev" aria-label="Email Youness" title="Email Youness">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+          </a>
+        </p>
         <p class="about-license">MIT licensed — free and open source.</p>
+        <p class="about-made">Made with ❤️ for the global open-source community.</p>
       </div>
     </section>
   </main>
@@ -1060,6 +1063,9 @@ function renderActiveView() {
   $("view-calendar").hidden = view !== "calendar";
   $("view-tasks-shell").hidden = view === "settings";
   $("view-settings").hidden = view !== "settings";
+  // The add card only belongs on the list views — adding a task from
+  // Completed, Board, Archive, Calendar or Settings makes no sense.
+  $("add-form").hidden = !["today", "upcoming", "overdue", "all"].includes(view);
   lastShown = [];
   if (view === "today") renderToday();
   else if (view === "upcoming") renderUpcoming();
@@ -2495,14 +2501,8 @@ async function submitAdd(e) {
     render();
   } catch (err) {
     const msg = String(err);
-    // Show it where it can be seen: the always-visible error line,
-    // not the one inside the (possibly closed) Details panel.
+    // Show it where it can be seen: the always-visible error line.
     showError($("add-error"), msg);
-    // If it is about a date, open Details so the date fields are visible.
-    if (!msg.toLowerCase().includes("name")) {
-      $("add-details").hidden = false;
-      $("btn-details").setAttribute("aria-expanded", "true");
-    }
   }
 }
 
@@ -3219,12 +3219,6 @@ async function mockInvoke(cmd, args) {
 // ---------- Wire up ----------
 function init() {
   $("add-form").addEventListener("submit", submitAdd);
-  $("btn-details").addEventListener("click", () => {
-    const details = $("add-details");
-    const open = details.hidden;
-    details.hidden = !open;
-    $("btn-details").setAttribute("aria-expanded", String(open));
-  });
   $("new-title").addEventListener("input", () => {
     showError($("add-error"), null);
     updateQuickPreview();
@@ -3259,10 +3253,8 @@ function init() {
       menu.hidden = true;
     }
   });
-  // Quick: open Details and put the cursor in the reminder field.
+  // Quick: put the cursor in the reminder field.
   $("quick-remind").addEventListener("click", () => {
-    $("add-details").hidden = false;
-    $("btn-details").setAttribute("aria-expanded", "true");
     $("new-reminder").focus();
   });
   // Keyboard shortcuts: / focuses search, n starts a new task.

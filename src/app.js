@@ -622,6 +622,9 @@ function renderActiveView() {
   $("view-calendar").hidden = view !== "calendar";
   $("view-tasks-shell").hidden = view === "settings";
   $("view-settings").hidden = view !== "settings";
+  // The add card only belongs on the list views — adding a task from
+  // Completed, Board, Archive, Calendar or Settings makes no sense.
+  $("add-form").hidden = !["today", "upcoming", "overdue", "all"].includes(view);
   lastShown = [];
   if (view === "today") renderToday();
   else if (view === "upcoming") renderUpcoming();
@@ -2057,14 +2060,8 @@ async function submitAdd(e) {
     render();
   } catch (err) {
     const msg = String(err);
-    // Show it where it can be seen: the always-visible error line,
-    // not the one inside the (possibly closed) Details panel.
+    // Show it where it can be seen: the always-visible error line.
     showError($("add-error"), msg);
-    // If it is about a date, open Details so the date fields are visible.
-    if (!msg.toLowerCase().includes("name")) {
-      $("add-details").hidden = false;
-      $("btn-details").setAttribute("aria-expanded", "true");
-    }
   }
 }
 
@@ -2781,12 +2778,6 @@ async function mockInvoke(cmd, args) {
 // ---------- Wire up ----------
 function init() {
   $("add-form").addEventListener("submit", submitAdd);
-  $("btn-details").addEventListener("click", () => {
-    const details = $("add-details");
-    const open = details.hidden;
-    details.hidden = !open;
-    $("btn-details").setAttribute("aria-expanded", String(open));
-  });
   $("new-title").addEventListener("input", () => {
     showError($("add-error"), null);
     updateQuickPreview();
@@ -2821,10 +2812,8 @@ function init() {
       menu.hidden = true;
     }
   });
-  // Quick: open Details and put the cursor in the reminder field.
+  // Quick: put the cursor in the reminder field.
   $("quick-remind").addEventListener("click", () => {
-    $("add-details").hidden = false;
-    $("btn-details").setAttribute("aria-expanded", "true");
     $("new-reminder").focus();
   });
   // Keyboard shortcuts: / focuses search, n starts a new task.
