@@ -7,16 +7,27 @@ small and fast. Linux only, by choice — the code itself is
 cross-platform, so a Windows or macOS build is one `cargo tauri
 build` away on those machines.
 
-The app has two pages, switched with the tabs at the top: Tasks and
-Settings. About lives inside Settings.
+![Today view](docs/screenshots/today.png)
+![Kanban board](docs/screenshots/board.png)
+![Calendar view](docs/screenshots/calendar.png)
+![Focus mode](docs/screenshots/focus.png)
+
+## The interface
+
+A dark sidebar holds the views — Today, Upcoming, Overdue, All tasks,
+Completed, Board, Archive, Calendar — plus your lists (categories) and
+a streak line with a weekly chart. The main area opens on Today: a
+greeting, how much of today is done, and your tasks grouped into
+Overdue, Today, Upcoming, and No due date, so nothing undated
+disappears. Light, dark, and system themes.
 
 ## Tasks
 
 Adding a task is simple: type a name, add a description if you want,
 and press Add. The description field is always there under the name.
 The rest — due date, priority, category, reminder, repeat,
-attachments — live behind the "Details" link, so the form stays out
-of the way and the task list is always visible.
+attachments, estimate, tags — live behind the "Details" link, so the
+form stays out of the way and the task list is always visible.
 
 - Add a task: name, optional description, optional attachments
 - Attachments: pick a photo or any file. Photos show as a small
@@ -26,11 +37,12 @@ of the way and the task list is always visible.
   original file is moved or deleted.
 - Edit a task (the pencil on its card): one dialog with everything —
   name, description, due date, priority, category,
-  reminder, repeat, sub-tasks, attachments. Due dates and reminders
-  use the system date picker; the add form also has quick buttons for
-  Today / Tomorrow / Next week.
+  reminder, repeat, sub-tasks, attachments, estimate, tags, status.
+  Due dates and reminders use the system date picker; the add form
+  also has quick buttons for Today / Tomorrow / Next week.
 - Tick a task done — done tasks are dimmed and crossed out
-- Priorities: High / Medium / Low, shown as a red / amber / green dot
+- Priorities: High / Medium / Low, shown as a coloured left edge on
+  the card
 - Due dates: overdue tasks are highlighted in red, due today in amber
 - Categories: Work, Personal, Other, or any custom one you type
 - Reminders: set a date and time and the app pops a desktop
@@ -47,14 +59,86 @@ of the way and the task list is always visible.
 - Delete a task; Clear completed removes all done tasks
 - A counter shows what is still open, e.g. `2 remaining · 1 done`
 
+## Quick add in plain words
+
+Type a task the way you'd say it and the app pulls out the details —
+no form needed. A live preview under the add bar shows what it
+understood before you press Enter.
+
+- `Call Sara tomorrow 9am` → due tomorrow, reminder 09:00
+- `Pay rent in 3 days` → due in 3 days
+- `Review notes friday` → due this Friday (or next, if today is Friday)
+- `Buy milk #groceries urgent` → tagged #groceries, High priority
+- `Submit report 5 dec` → due 5 December
+
+Dates, times, weekdays, and tags work in English and French
+(`demain`, `vendredi`, `5 déc`). What you set by hand in the Details
+form always wins over what the parser guessed.
+
+## Focus mode and Pomodoro
+
+Open a task in Focus and the whole window becomes that one task, with
+a 25-minute timer ring. Work 25 minutes, break 5, four sessions per
+round — Pause, Resume, +5 min, Skip break. Leaving Focus pauses the
+timer; picking a different task starts a fresh one.
+
+## Streaks and stats
+
+The sidebar shows your current streak (consecutive days with at least
+one task done) and a 7-day chart of completed tasks, plus how many you
+finished today and this week. Archived tasks still count toward the
+history — deleting one removes its completion from the stats.
+
+## Time estimates
+
+Give a task an estimate (1 minute to 24 hours) and the card shows
+`~45 min`. The Today header adds up the estimates of everything due
+today or overdue and shows the day's load, e.g. `Today's load: 1h 15m`.
+
+## Tags
+
+Tag a task with `#word` in the quick add or the Tags field — tags are
+lowercased, at most 10 per task, and shown as chips on the card. Click
+a chip to filter the whole list by that tag. `#urgent` also sets High
+priority.
+
+## Kanban board
+
+The Board view shows three columns — To do, Doing, Done. Drag a card
+between columns to change its status, or use the Start / Stop button
+on the card. Cards can be reordered inside a column by dragging.
+
+## Templates
+
+Turn any task into a template — from the card, from the Edit dialog,
+or save a new one from the Templates menu by the add bar. Using a
+template creates the task immediately, with its due date shifted
+forward by the same number of days it had when you saved it, so a
+template never creates an overdue task. Templates are managed in
+Settings.
+
+## Archive
+
+Done tasks can be archived instead of deleted — they leave every view
+and count, but stay searchable in the Archive view, where you can
+restore or delete them. Unticking an archived task brings it back
+automatically.
+
+## Calendar
+
+The Calendar view is a month grid (Monday first) with your tasks on
+their due dates — priority-coloured dots, done tasks struck through,
+overdue in red. Click a day to see its full tasks and add a new one
+straight onto that day.
+
 ## Settings
 
-The Settings tab holds the theme (Light, Dark, or follow the system),
-the defaults for new tasks (priority, category, sort order), and
-whether deleting a task asks first. It also shows where your tasks
+Settings live in the sidebar: the theme (Light, Dark, or follow the
+system), the defaults for new tasks (priority, category, sort order),
+and whether deleting a task asks first. It also shows where your tasks
 and attachments live, exports your tasks as JSON, and can clear them
-all (that one always asks first). The About section at the bottom of
-the page shows the version and a link to the repo.
+all (that one always asks first). The About section shows the version
+and a link to the repo. Templates are managed here too.
 
 Settings are saved in `~/.local/share/todo-app/settings.json`, next to
 the tasks file. If it is missing, the app just uses the defaults.
@@ -73,11 +157,12 @@ Attachments are copied into:
 ~/.local/share/todo-app/attachments/
 ```
 
-If the tasks file is missing or broken, the app just starts with an
-empty list. Files saved by v1 (title and done flag only), v2 and v3
-still load — the fields they don't have get their defaults: no due
-date, Medium priority, category "Other", no description, no
-attachments, no reminder, no repeat, no sub-tasks.
+Templates live in `templates.json` in the same folder. If the tasks
+file is missing or broken, the app just starts with an empty list.
+Files saved by v1 (title and done flag only), v2 and v3 still load —
+the fields they don't have get their defaults: no due date, Medium
+priority, category "Other", no description, no attachments, no
+reminder, no repeat, no sub-tasks, no tags, no estimate.
 
 ## How it is built
 
@@ -87,10 +172,11 @@ attachments, no reminder, no repeat, no sub-tasks.
   commands with sample tasks, so the UI can be previewed and checked
   without building the app.
 - `src-tauri/` — the Rust backend: `src/task.rs` (the data model —
-  tasks, priorities, recurrence, sub-tasks, attachments, settings,
-  JSON storage; 16 tests) and `src/main.rs` (the Tauri commands the
-  page calls, plus the reminder thread). `tauri.conf.json` is the app
-  config, `capabilities/default.json` the permissions.
+  tasks, priorities, recurrence, sub-tasks, attachments, tags,
+  templates, settings, JSON storage; 40 tests) and `src/main.rs`
+  (the Tauri commands the page calls, plus the reminder thread).
+  `tauri.conf.json` is the app config, `capabilities/default.json`
+  the permissions.
 
 ## Run it
 
