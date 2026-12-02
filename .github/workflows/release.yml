@@ -2,7 +2,7 @@
 # GitHub Release. Triggered by pushing a version tag, e.g.:
 #   git tag v0.2.0 && git push origin v0.2.0
 #
-# What each runner produces (see src-tauri/tauri.conf.json `bundle.targets`):
+# What each runner produces:
 #   Linux   -> .AppImage + .deb
 #   Windows -> .msi + NSIS .exe
 #   macOS   -> .dmg (unsigned: macOS shows a Gatekeeper warning on first
@@ -18,12 +18,21 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        platform: [macos-latest, ubuntu-22.04, windows-latest]
+        include:
+          - platform: macos-latest
+            args: "--bundles dmg"
+          - platform: ubuntu-22.04
+            args: "--bundles deb,appimage"
+          - platform: windows-latest
+            args: "--bundles msi,nsis"
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +46,11 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
       - name: Install Tauri CLI
         run: cargo install tauri-cli --version "^2"
 
@@ -48,8 +62,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          projectPath: src-tauri
           tagName: ${{ github.ref_name }}
           releaseName: "To Do ${{ github.ref_name }}"
+          releaseBody: |
+            Download the installer for your platform:
+
+            - **Windows:** the `.exe` (NSIS) or `.msi` installer
+            - **Linux:** the `.AppImage` or `.deb`
+            - **macOS:** the `.dmg` (unsigned)
           releaseDraft: false
           prerelease: false
+          args: ${{ matrix.args }}
