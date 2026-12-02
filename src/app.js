@@ -42,6 +42,8 @@ let settings = {
   default_category: "Work",
   default_sort: "Priority",
   confirm_delete: true,
+  focus_today_date: null,
+  focus_today_count: 0,
 };
 let dataPaths = { tasks: null, settings: null, attachments: null };
 let filter = "all"; // all | active | done (All view only)
@@ -138,12 +140,34 @@ function dueClass(due, done) {
   if (!due || done) return "";
   if (due < todayStr()) return "overdue";
   if (due === todayStr()) return "today";
+  if (due === dateOffset(1)) return "soon";
   return "";
 }
-function dueLabel(due, done) {
+// A human due label: "Overdue · 1 Dec", "Due in 3h" (when a reminder
+// is set for later today), "Due today", "Due tomorrow", "Due Fri"
+// (this week), or "Due 5 Dec". The reminder time is what makes the
+// "in Xh" countdown possible — a bare due date has no time of day.
+function dueLabel(task) {
+  const due = task.due, done = task.done;
   if (!due) return "";
-  if (due === todayStr()) return done ? "Due today" : "Due today";
+  if (due === todayStr()) {
+    if (!done && task.reminder) {
+      const rem = task.reminder.replace(" ", "T");
+      const dt = new Date(rem);
+      if (!Number.isNaN(dt.getTime()) && dt > new Date()) {
+        const hours = Math.round((dt - new Date()) / 3600000);
+        if (hours >= 1) return `Due in ${hours}h`;
+        const mins = Math.max(1, Math.round((dt - new Date()) / 60000));
+        return `Due in ${mins}m`;
+      }
+    }
+    return "Due today";
+  }
   if (due < todayStr()) return `Overdue · ${fmtDay(due)}`;
+  if (due === dateOffset(1)) return "Due tomorrow";
+  const d = new Date(due + "T12:00:00");
+  const days = Math.round((d - new Date(todayStr() + "T12:00:00")) / 86400000);
+  if (days <= 7) return `Due ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]}`;
   return `Due ${fmtDay(due)}`;
 }
 function priorityRank(p) {
@@ -342,6 +366,29 @@ function renderStats() {
     chart.appendChild(col);
   });
   $("week-cap").textContent = `Done this week: ${doneWeek}`;
+  renderFocusCap();
+}
+
+// Focus sessions finished today (a Pomodoro work session that ran to
+// the end). The count lives in settings so it survives a restart;
+// when the stored date is not today it reads as 0.
+function focusTodayCount() {
+  return settings.focus_today_date === todayStr() ? (settings.focus_today_count || 0) : 0;
+}
+function renderFocusCap() {
+  const n = focusTodayCount();
+  $("focus-cap").textContent = `Focus today: ${n} session${n === 1 ? "" : "s"}`;
+}
+async function recordFocusSession() {
+  const today = todayStr();
+  if (settings.focus_today_date === today) {
+    settings.focus_today_count = (settings.focus_today_count || 0) + 1;
+  } else {
+    settings.focus_today_date = today;
+    settings.focus_today_count = 1;
+  }
+  renderFocusCap();
+  try { await invoke("save_settings", { settings }); } catch (_) { /* stats only — never block the timer */ }
 }
 
 // ---------- Theme ----------
@@ -1074,6 +1121,26 @@ function renderCalendar() {
     cell.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(); }
     });
+    // Drop a task card here to move it to this day: drag a card by
+    // its grip from the day panel below and drop it on any day.
+    cell.addEventListener("dragover", (e) => {
+      if (!e.dataTransfer.types.includes("text/plain")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      cell.classList.add("drop-target");
+    });
+    cell.addEventListener("dragleave", () => cell.classList.remove("drop-target"));
+    cell.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      cell.classList.remove("drop-target");
+      if (!e.dataTransfer.types.includes("text/plain")) return;
+      const from = Number(e.dataTransfer.getData("text/plain"));
+      if (Number.isNaN(from) || !tasks[from]) return;
+      if (tasks[from].due === dateStr) return;
+      const updated = { ...tasks[from], due: dateStr };
+      try { tasks = await invoke("update_task", { index: from, task: updated }); calSelected = dateStr; render(); }
+      catch (err) { alert(String(err)); }
+    });
     grid.appendChild(cell);
   }
   box.appendChild(grid);
@@ -1172,8 +1239,8 @@ function buildChips(task) {
   if (task.due) {
     const due = document.createElement("span");
     const dc = dueClass(task.due, task.done);
-    due.className = "chip" + (dc === "overdue" ? " chip-overdue" : dc === "today" ? " chip-today" : "");
-    due.textContent = dueLabel(task.due, task.done);
+    due.className = "chip" + (dc === "overdue" ? " chip-overdue" : dc === "today" ? " chip-today" : dc === "soon" ? " chip-soon" : "");
+    due.textContent = dueLabel(task);
     chips.appendChild(due);
   }
   const cat = document.createElement("span");
@@ -1335,19 +1402,20 @@ function taskCard(task, index, opts) {
 
   body.appendChild(buildChips(task));
 
-  // Sub-task progress: "2/3 steps" + a mini bar + "1 left".
+  // Sub-task progress: "2/3 steps · 67%" + a mini bar + "1 left".
   const subs = task.subtasks || [];
   if (subs.length) {
     const doneCount = subs.filter((s) => s.done).length;
+    const pct = Math.round((doneCount / subs.length) * 100);
     const line = document.createElement("div");
     line.className = "sub";
     const a = document.createElement("span");
-    a.textContent = `${doneCount}/${subs.length} steps`;
+    a.textContent = `${doneCount}/${subs.length} steps · ${pct}%`;
     line.appendChild(a);
     const bar = document.createElement("span");
     bar.className = "bar";
     const fill = document.createElement("i");
-    fill.style.width = Math.round((doneCount / subs.length) * 100) + "%";
+    fill.style.width = pct + "%";
     bar.appendChild(fill);
     line.appendChild(bar);
     const b = document.createElement("span");
@@ -1356,11 +1424,14 @@ function taskCard(task, index, opts) {
     body.appendChild(line);
   }
 
-  // Sub-tasks, tickable from the card.
+  // Sub-tasks, tickable from the card, with an inline add, a delete
+  // button, and drag to reorder.
   for (let si = 0; si < subs.length; si++) {
     const sub = subs[si];
     const line = document.createElement("label");
     line.className = "subtask-line" + (sub.done ? " done" : "");
+    line.draggable = true;
+    line.dataset.subIndex = String(si);
     const box = document.createElement("input");
     box.type = "checkbox";
     box.checked = sub.done;
@@ -1377,7 +1448,61 @@ function taskCard(task, index, opts) {
     const span = document.createElement("span");
     span.textContent = sub.title;
     line.appendChild(span);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "subtask-del";
+    del.textContent = "✕";
+    del.title = "Remove this step";
+    del.setAttribute("aria-label", "Remove step");
+    del.addEventListener("click", async (e) => {
+      e.preventDefault();
+      try { tasks = await invoke("delete_subtask", { index, subIndex: si }); render(); }
+      catch (err) { alert(String(err)); }
+    });
+    line.appendChild(del);
+    line.addEventListener("dragstart", (e) => {
+      e.dataTransfer.setData("text/subtask", String(si));
+      e.dataTransfer.effectAllowed = "move";
+      e.stopPropagation();
+    });
+    line.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      line.classList.add("drop-target");
+    });
+    line.addEventListener("dragleave", () => line.classList.remove("drop-target"));
+    line.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      line.classList.remove("drop-target");
+      const from = Number(e.dataTransfer.getData("text/subtask"));
+      if (Number.isNaN(from) || from === si) return;
+      const reordered = [...task.subtasks];
+      const [moved] = reordered.splice(from, 1);
+      reordered.splice(si, 0, moved);
+      const updated = { ...task, subtasks: reordered };
+      try { tasks = await invoke("update_task", { index, task: updated }); render(); }
+      catch (err) { alert(String(err)); }
+    });
     body.appendChild(line);
+  }
+  // Inline add-a-step, right under the steps.
+  {
+    const addRow = document.createElement("div");
+    addRow.className = "subtask-add";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "+ Add a step...";
+    input.setAttribute("aria-label", "Add a step");
+    input.addEventListener("keydown", async (e) => {
+      if (e.key !== "Enter") return;
+      const title = input.value.trim();
+      if (!title) return;
+      try { tasks = await invoke("add_subtask", { index, title }); render(); }
+      catch (err) { alert(String(err)); }
+    });
+    addRow.appendChild(input);
+    body.appendChild(addRow);
   }
 
   card.appendChild(body);
@@ -1484,12 +1609,15 @@ function taskCard(task, index, opts) {
       draggedGroup = null;
     });
     card.addEventListener("dragover", (e) => {
+      // A sub-task drag is not a card drag — leave it to the step lines.
+      if (e.dataTransfer.types.includes("text/subtask")) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       card.classList.add("drop-target");
     });
     card.addEventListener("dragleave", () => card.classList.remove("drop-target"));
     card.addEventListener("drop", async (e) => {
+      if (e.dataTransfer.types.includes("text/subtask")) return;
       e.preventDefault();
       card.classList.remove("drop-target");
       const from = Number(e.dataTransfer.getData("text/plain"));
@@ -1612,6 +1740,9 @@ function pomoTick() {
   if (!pomo || !pomo.running) return;
   if (pomoRemainingMs() > 0) { updateTimerDisplay(); return; }
   if (pomo.phase === "work") {
+    // A work session ran to the end — that is one finished Focus
+    // session for today, counted in the sidebar.
+    recordFocusSession();
     if (pomo.session >= POMO_ROUNDS) {
       pomo.phase = "done";
       pomo.running = false;
@@ -1715,6 +1846,12 @@ function renderFocus() {
   if (chips.children.length) box.appendChild(chips);
   const subs = task.subtasks || [];
   if (subs.length) {
+    const doneCount = subs.filter((s) => s.done).length;
+    const pct = Math.round((doneCount / subs.length) * 100);
+    const prog = document.createElement("p");
+    prog.className = "focus-steps-prog";
+    prog.textContent = `${doneCount}/${subs.length} steps · ${pct}%`;
+    box.appendChild(prog);
     const ul = document.createElement("ul");
     ul.className = "steps";
     subs.forEach((sub, si) => {
@@ -2509,6 +2646,76 @@ async function saveSettingsFromForm() {
   } catch (e) { alert(String(e)); }
 }
 
+// ---------- Quick search (Ctrl+K) ----------
+// A palette that searches every task — title, description, tags,
+// category — from any view. Picking a result jumps to it in the All
+// view with the search filter set, so the task is right there.
+let paletteSelected = 0;
+function paletteMatches(q) {
+  const query = q.trim().toLowerCase();
+  if (!query) return [];
+  const needle = query.replace(/^#/, "");
+  return allIndexed().filter(({ task }) => {
+    const hay = [task.title, task.description || "", task.category, ...(task.tags || [])].join(" ").toLowerCase();
+    return hay.includes(needle);
+  }).slice(0, 8);
+}
+function openPalette() {
+  $("palette-backdrop").hidden = false;
+  $("palette-input").value = "";
+  paletteSelected = 0;
+  renderPaletteResults();
+  $("palette-input").focus();
+}
+function closePalette() {
+  $("palette-backdrop").hidden = true;
+  $("palette-input").value = "";
+}
+function renderPaletteResults() {
+  const q = $("palette-input").value;
+  const box = $("palette-results");
+  box.innerHTML = "";
+  const matches = paletteMatches(q);
+  if (!q.trim()) {
+    box.innerHTML = `<p class="palette-empty">Type to search all your tasks.</p>`;
+    return;
+  }
+  if (!matches.length) {
+    box.innerHTML = `<p class="palette-empty">No task matches "${esc(q)}".</p>`;
+    return;
+  }
+  paletteSelected = Math.max(0, Math.min(paletteSelected, matches.length - 1));
+  matches.forEach(({ task, index }, i) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "palette-row" + (i === paletteSelected ? " selected" : "");
+    const t = document.createElement("span");
+    t.className = "palette-title";
+    t.textContent = task.title;
+    row.appendChild(t);
+    const meta = document.createElement("span");
+    meta.className = "palette-meta";
+    meta.textContent = [task.category, task.due ? fmtDay(task.due) : "", task.done ? "Done" : ""].filter(Boolean).join(" · ");
+    row.appendChild(meta);
+    row.addEventListener("click", () => jumpToTask(index));
+    box.appendChild(row);
+  });
+}
+function jumpToTask(index) {
+  const task = tasks[index];
+  if (!task) return;
+  closePalette();
+  setView("all");
+  filter = "all";
+  searchText = task.title;
+  const search = $("search");
+  if (search) search.value = searchText;
+  document.querySelectorAll(".filter-tab").forEach((b) => b.classList.toggle("active", b.dataset.filter === "all"));
+  render();
+  const card = document.querySelector(`.task-card[data-index="${index}"]`);
+  if (card) card.scrollIntoView({ block: "center" });
+}
+
 // ---------- Views ----------
 function setView(name) {
   view = name;
@@ -2742,6 +2949,16 @@ async function mockInvoke(cmd, args) {
       return ok(null);
     case "export_tasks":
       return ok("/home/youss/.local/share/todo-app/tasks-export.json");
+    case "import_tasks": {
+      // Mock: pretend the picked file holds one task, and add it.
+      m.tasks.push({
+        title: "Imported task", description: "", due: null, priority: "Medium",
+        category: "Work", done: false, doing: false, archived: false,
+        reminder: null, recurrence: "None", estimate_minutes: null,
+        tags: [], subtasks: [], attachments: [], completed_at: null,
+      });
+      return ok(m.tasks);
+    }
     case "get_templates":
       return ok(m.templates);
     case "save_template": {
@@ -2830,6 +3047,16 @@ function init() {
   // Keyboard shortcuts: / focuses search, n starts a new task.
   // Ignored while typing in any field.
   document.addEventListener("keydown", (e) => {
+    // Ctrl+K / Cmd+K opens the quick search from anywhere.
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      openPalette();
+      return;
+    }
+    if (e.key === "Escape" && !$("palette-backdrop").hidden) {
+      closePalette();
+      return;
+    }
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select" || e.target.isContentEditable) return;
     if (e.key === "/") {
@@ -2871,6 +3098,22 @@ function init() {
     });
   });
   $("search").addEventListener("input", (e) => { searchText = e.target.value; render(); });
+  // Quick search palette: typing filters, arrows move, Enter opens.
+  $("btn-quick-search").addEventListener("click", openPalette);
+  $("palette-input").addEventListener("input", () => { paletteSelected = 0; renderPaletteResults(); });
+  $("palette-input").addEventListener("keydown", (e) => {
+    const rows = document.querySelectorAll(".palette-row");
+    if (e.key === "ArrowDown") { e.preventDefault(); paletteSelected = Math.min(paletteSelected + 1, rows.length - 1); renderPaletteResults(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); paletteSelected = Math.max(paletteSelected - 1, 0); renderPaletteResults(); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      const m = paletteMatches($("palette-input").value);
+      if (m[paletteSelected]) jumpToTask(m[paletteSelected].index);
+    }
+  });
+  $("palette-backdrop").addEventListener("click", (e) => {
+    if (e.target === $("palette-backdrop")) closePalette();
+  });
   $("sort-by").addEventListener("change", (e) => { sortMode = e.target.value; render(); });
   $("category-filter").addEventListener("change", (e) => { categoryFilter = e.target.value; render(); });
   // Clear the tag filter (the ✕ in the bar above the task list).
@@ -2904,6 +3147,18 @@ function init() {
       const note = $("export-note");
       note.hidden = false;
       note.textContent = "Exported to " + path;
+    } catch (e) { alert(String(e)); }
+  });
+  $("btn-import").addEventListener("click", async () => {
+    try {
+      const path = await invoke("pick_file", {});
+      if (!path) return;
+      const before = tasks.length;
+      tasks = await invoke("import_tasks", { path });
+      const note = $("export-note");
+      note.hidden = false;
+      note.textContent = `Imported ${tasks.length - before} task${tasks.length - before === 1 ? "" : "s"} from ${path.split("/").pop()}.`;
+      render();
     } catch (e) { alert(String(e)); }
   });
   $("btn-clear-all").addEventListener("click", async () => {

@@ -150,6 +150,13 @@ pub struct Settings {
     pub default_sort: SortMode,
     // When true, deleting a task asks first. On by default.
     pub confirm_delete: bool,
+    // Focus sessions finished today (a Pomodoro work session that ran
+    // to the end). The date is YYYY-MM-DD; when it is not today the
+    // count belongs to another day and reads as 0.
+    #[serde(default)]
+    pub focus_today_date: Option<String>,
+    #[serde(default)]
+    pub focus_today_count: u32,
 }
 
 impl Default for Settings {
@@ -160,6 +167,8 @@ impl Default for Settings {
             default_category: "Work".to_string(),
             default_sort: SortMode::Priority,
             confirm_delete: true,
+            focus_today_date: None,
+            focus_today_count: 0,
         }
     }
 }

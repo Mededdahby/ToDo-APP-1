@@ -390,6 +390,27 @@ fn export_tasks(state: State<'_, SharedState>) -> Result<String, String> {
         .ok_or_else(|| "Could not write the export file.".to_string())
 }
 
+// Import tasks from a JSON file (the same shape Export writes). The
+// imported tasks are ADDED to the list — nothing is wiped, so a
+// backup can be restored on top of the current tasks, or after
+// Clear all for a clean restore. A file that is not a task list, or
+// a task with an empty title, is rejected with a plain error.
+#[tauri::command]
+fn import_tasks(state: State<'_, SharedState>, path: String) -> Result<Vec<Task>, String> {
+    let text = std::fs::read_to_string(&path)
+        .map_err(|_| "Could not read that file.".to_string())?;
+    let mut imported: Vec<Task> =
+        serde_json::from_str(&text).map_err(|_| "That file is not a task list.".to_string())?;
+    imported.retain(|t| !t.title.trim().is_empty());
+    if imported.is_empty() {
+        return Err("No tasks found in that file.".to_string());
+    }
+    let mut state = state.lock().unwrap();
+    state.tasks.append(&mut imported);
+    state.save_tasks();
+    Ok(state.tasks.clone())
+}
+
 // Templates: reusable task shapes, stored in templates.json next to
 // tasks.json. The name is the template's key.
 #[tauri::command]
@@ -499,6 +520,7 @@ fn main() {
             attachment_thumbnail,
             save_settings,
             export_tasks,
+            import_tasks,
             get_templates,
             save_template,
             delete_template,
