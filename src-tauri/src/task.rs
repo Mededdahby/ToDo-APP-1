@@ -297,6 +297,11 @@ pub struct Task {
     pub title: String,
     #[serde(default)]
     pub done: bool,
+    // Whether the task is in progress. A done task is never doing —
+    // the status rules in `set_status` enforce that. Old files have
+    // no such field, so they load with false.
+    #[serde(default)]
+    pub doing: bool,
     #[serde(default)]
     pub due: Option<NaiveDate>,
     #[serde(default)]
@@ -337,6 +342,12 @@ pub struct Task {
     // no such field, so they load with an empty list.
     #[serde(default)]
     pub tags: Vec<String>,
+    // Whether the task is filed away in the Archive. Only a done
+    // task can be archived — the status rules in `set_status`
+    // enforce that. Old files have no such field, so they load with
+    // false.
+    #[serde(default)]
+    pub archived: bool,
 }
 
 #[allow(dead_code)]
@@ -352,6 +363,7 @@ impl Task {
         Self {
             title,
             done: false,
+            doing: false,
             due,
             priority,
             category,
@@ -364,19 +376,51 @@ impl Task {
             completed_at: None,
             estimate_minutes: None,
             tags: Vec::new(),
+            archived: false,
+        }
+    }
+
+    // Which column of the board this task belongs to: "todo",
+    // "doing" or "done". Done wins over doing — a done task is
+    // never doing (see `set_status`).
+    pub fn status(&self) -> &'static str {
+        if self.done {
+            "done"
+        } else if self.doing {
+            "doing"
+        } else {
+            "todo"
+        }
+    }
+
+    // Set the task's status, keeping the fields consistent — this is
+    // the one place the rules live:
+    // - done: not doing, and the completion date is kept (or stamped
+    //   today when it has none);
+    // - doing: not done, no completion date;
+    // - to do: neither done nor doing, no completion date — and not
+    //   archived either, because only a done task can be archived.
+    pub fn set_status(&mut self, done: bool, doing: bool, today: NaiveDate) {
+        if done {
+            self.done = true;
+            self.doing = false;
+            if self.completed_at.is_none() {
+                self.completed_at = Some(today);
+            }
+        } else {
+            self.done = false;
+            self.doing = doing;
+            self.completed_at = None;
+            self.archived = false;
         }
     }
 
     // Tick the task done (or back to not done), and stamp the day it
     // was completed. Unticking clears the stamp, so a task only ever
-    // counts toward the day it was actually finished on.
+    // counts toward the day it was actually finished on. A done task
+    // is never doing, and unticking cannot start it.
     pub fn toggle_done(&mut self, today: NaiveDate) {
-        self.done = !self.done;
-        if self.done {
-            self.completed_at = Some(today);
-        } else {
-            self.completed_at = None;
-        }
+        self.set_status(!self.done, false, today);
     }
 
     // Is this task overdue? A task is overdue when it has a due date
@@ -412,6 +456,8 @@ impl Task {
         Some(Task {
             title: self.title.clone(),
             done: false,
+            // A fresh occurrence has not been started yet.
+            doing: false,
             due: Some(next_due),
             priority: self.priority,
             category: self.category.clone(),
@@ -435,7 +481,137 @@ impl Task {
             estimate_minutes: self.estimate_minutes,
             // The next occurrence keeps the same labels.
             tags: self.tags.clone(),
+            // A fresh occurrence is not filed away.
+            archived: false,
         })
+    }
+}
+
+// A reusable task shape: the fields of a task, saved on their own so
+// the user can create a new task from them again and again. Stored in
+// templates.json next to tasks.json. The name is the template's key —
+// saving a template with a name that already exists overwrites it.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Template {
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    pub priority: Priority,
+    pub category: String,
+    pub tags: Vec<String>,
+    pub estimate_minutes: Option<u32>,
+    // Sub-task titles, all not-done when a task is created from the
+    // template.
+    pub subtasks: Vec<String>,
+    pub recurrence: Recurrence,
+    // Days from today when a task is created from the template
+    // (7 = due next week). None means "no due date".
+    pub due_offset_days: Option<i64>,
+}
+
+#[allow(dead_code)]
+impl Template {
+    // Build a template from a task: the template keeps the task's
+    // shape, and the due date becomes "N days from today" so the
+    // template stays reusable. A task due in the past counts as due
+    // today (an overdue template would create overdue tasks).
+    pub fn from_task(name: String, task: &Task, today: NaiveDate) -> Self {
+        let due_offset_days = task.due.map(|due| (due - today).num_days().max(0));
+        Self {
+            name,
+            title: task.title.clone(),
+            description: task.description.clone(),
+            priority: task.priority,
+            category: task.category.clone(),
+            tags: normalize_tags(&task.tags),
+            estimate_minutes: task.estimate_minutes,
+            subtasks: task.subtasks.iter().map(|s| s.title.clone()).collect(),
+            recurrence: task.recurrence,
+            due_offset_days,
+        }
+    }
+
+    // Check a template before it is stored: it needs a name, and the
+    // estimate must be a positive amount of minutes, at most a day.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.name.trim().is_empty() {
+            return Err("Give the template a name.".to_string());
+        }
+        validate_estimate_minutes(self.estimate_minutes)
+            .map_err(|_| "Estimate must be between 1 and 1440 minutes.".to_string())?;
+        Ok(())
+    }
+
+    // Create a fresh task from this template. The due date is today
+    // plus the offset (or none); the reminder is none; the task is
+    // not done, not doing, and has no completion date or attachments.
+    pub fn to_task(&self, today: NaiveDate) -> Task {
+        let due = self
+            .due_offset_days
+            .and_then(|days| today.checked_add_days(chrono::Days::new(days.max(0) as u64)));
+        let mut task = Task::new(
+            self.title.clone(),
+            due,
+            self.priority,
+            if self.category.trim().is_empty() {
+                "Other".to_string()
+            } else {
+                self.category.trim().to_string()
+            },
+            None,
+            self.recurrence,
+        );
+        task.description = self.description.clone();
+        task.tags = normalize_tags(&self.tags);
+        // A template saved by hand with a bad estimate still makes a
+        // task — it just gets no estimate, instead of failing.
+        task.estimate_minutes = validate_estimate_minutes(self.estimate_minutes).unwrap_or(None);
+        task.subtasks = self
+            .subtasks
+            .iter()
+            .map(|t| SubTask::new(t.clone()))
+            .collect();
+        task
+    }
+}
+
+// Save a template: a template with the same name overwrites the one
+// that is there (the name is the key); a new name appends it.
+pub fn upsert_template(templates: &mut Vec<Template>, template: Template) {
+    if let Some(existing) = templates.iter_mut().find(|t| t.name == template.name) {
+        *existing = template;
+    } else {
+        templates.push(template);
+    }
+}
+
+// Where the templates file lives: <data dir>/todo-app/templates.json
+pub fn templates_path() -> Option<PathBuf> {
+    dirs::data_dir().map(|dir| dir.join("todo-app").join("templates.json"))
+}
+
+// Load the templates. A missing or broken file just means "no
+// templates yet".
+pub fn load_templates() -> Vec<Template> {
+    let Some(path) = templates_path() else {
+        return Vec::new();
+    };
+    let Ok(contents) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    serde_json::from_str(&contents).unwrap_or_default()
+}
+
+// Write the templates to the JSON file.
+pub fn save_templates(templates: &[Template]) {
+    if let Some(path) = templates_path() {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(templates) {
+            let _ = fs::write(&path, json);
+        }
     }
 }
 
@@ -627,7 +803,13 @@ mod tests {
         assert_eq!(tasks[0].estimate_minutes, None);
         // And no tags either.
         assert!(tasks[0].tags.is_empty());
+        // And not archived either.
+        assert!(!tasks[0].archived);
+        assert!(!tasks[1].archived);
         assert!(tasks[1].done);
+        // And neither of them is doing.
+        assert!(!tasks[0].doing);
+        assert!(!tasks[1].doing);
     }
 
     // A file saved by v2 has due dates, priorities and categories but
@@ -955,6 +1137,115 @@ mod tests {
     }
 
     #[test]
+    fn doing_defaults_false() {
+        // A file saved before the board existed has no `doing`
+        // field: it loads as not doing, in the To do column.
+        let tasks: Vec<Task> =
+            serde_json::from_str(r#"[{"title": "Old task", "done": false}]"#).unwrap();
+        assert!(!tasks[0].doing);
+        assert_eq!(tasks[0].status(), "todo");
+
+        // A fresh task is not doing either, and it round-trips.
+        let task = Task::new(
+            "New task".to_string(),
+            None,
+            Priority::Medium,
+            "Work".to_string(),
+            None,
+            Recurrence::None,
+        );
+        assert!(!task.doing);
+        let back: Vec<Task> =
+            serde_json::from_str(&serde_json::to_string(&vec![task]).unwrap()).unwrap();
+        assert!(!back[0].doing);
+        assert_eq!(back[0].status(), "todo");
+    }
+
+    #[test]
+    fn toggle_done_clears_doing() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let mut task = Task::new(
+            "Started task".to_string(),
+            None,
+            Priority::Medium,
+            "Work".to_string(),
+            None,
+            Recurrence::None,
+        );
+        task.doing = true;
+        assert_eq!(task.status(), "doing");
+        // Ticking a doing task done clears the doing flag and stamps it.
+        task.toggle_done(today);
+        assert!(task.done);
+        assert!(!task.doing);
+        assert_eq!(task.completed_at, Some(today));
+        assert_eq!(task.status(), "done");
+        // Unticking leaves it to do, still not doing.
+        task.toggle_done(today);
+        assert!(!task.done);
+        assert!(!task.doing);
+        assert_eq!(task.completed_at, None);
+        assert_eq!(task.status(), "todo");
+    }
+
+    #[test]
+    fn set_status_rules() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let mut task = Task::new(
+            "Any task".to_string(),
+            None,
+            Priority::Medium,
+            "Work".to_string(),
+            None,
+            Recurrence::None,
+        );
+        // Doing: not done, no completion date.
+        task.set_status(false, true, today);
+        assert!(!task.done);
+        assert!(task.doing);
+        assert_eq!(task.completed_at, None);
+        assert_eq!(task.status(), "doing");
+        // Done wins over doing: a done task is never doing, and it is
+        // stamped with today.
+        task.set_status(true, true, today);
+        assert!(task.done);
+        assert!(!task.doing);
+        assert_eq!(task.completed_at, Some(today));
+        assert_eq!(task.status(), "done");
+        // Back to to do: nothing set.
+        task.set_status(false, false, today);
+        assert!(!task.done);
+        assert!(!task.doing);
+        assert_eq!(task.completed_at, None);
+        assert_eq!(task.status(), "todo");
+        // A done task keeps the completion date it already has.
+        let old_day = NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
+        task.completed_at = Some(old_day);
+        task.set_status(true, false, today);
+        assert_eq!(task.completed_at, Some(old_day));
+    }
+
+    #[test]
+    fn next_occurrence_starts_not_doing() {
+        let today = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+        let mut task = Task::new(
+            "Water the plants".to_string(),
+            Some(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            Priority::Low,
+            "Personal".to_string(),
+            None,
+            Recurrence::Daily,
+        );
+        // The started task's next occurrence has not been started yet.
+        task.doing = true;
+        let next = task.next_occurrence(today).unwrap();
+        assert!(!next.doing);
+        assert_eq!(next.status(), "todo");
+        // The started task itself keeps its doing flag.
+        assert!(task.doing);
+    }
+
+    #[test]
     fn estimate_round_trips() {
         // A file saved before estimates existed loads with no estimate.
         let tasks: Vec<Task> =
@@ -1091,6 +1382,326 @@ mod tests {
         task.tags = Vec::new();
         let next = task.next_occurrence(today).unwrap();
         assert!(next.tags.is_empty());
+    }
+
+    #[test]
+    fn archived_defaults_false() {
+        // A file saved before the archive existed has no `archived`
+        // field: it loads as not archived.
+        let tasks: Vec<Task> =
+            serde_json::from_str(r#"[{"title": "Old task", "done": true}]"#).unwrap();
+        assert!(!tasks[0].archived);
+
+        // A fresh task is not archived either, and it round-trips.
+        let task = Task::new(
+            "New task".to_string(),
+            None,
+            Priority::Medium,
+            "Work".to_string(),
+            None,
+            Recurrence::None,
+        );
+        assert!(!task.archived);
+        let back: Vec<Task> =
+            serde_json::from_str(&serde_json::to_string(&vec![task]).unwrap()).unwrap();
+        assert!(!back[0].archived);
+
+        // One saved with the flag keeps it through a round trip,
+        // with its completion date.
+        let json = r#"[{"title": "Archived task", "done": true, "archived": true, "completed_at": "2026-12-01"}]"#;
+        let tasks: Vec<Task> = serde_json::from_str(json).unwrap();
+        assert!(tasks[0].archived);
+        assert_eq!(
+            tasks[0].completed_at,
+            Some(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap())
+        );
+    }
+
+    #[test]
+    fn archive_and_restore_keeps_completed_at() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+        let old_day = NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
+        let mut task = Task::new(
+            "Done task".to_string(),
+            None,
+            Priority::Medium,
+            "Work".to_string(),
+            None,
+            Recurrence::None,
+        );
+        // Finished a few days ago, then filed away.
+        task.set_status(true, false, today);
+        task.completed_at = Some(old_day);
+        task.archived = true;
+        assert!(task.done);
+        assert!(task.archived);
+        assert_eq!(task.completed_at, Some(old_day));
+        // Restoring it brings it back done, with the completion
+        // date it already had — not re-stamped as today.
+        task.set_status(true, false, today);
+        task.archived = false;
+        assert!(task.done);
+        assert!(!task.archived);
+        assert_eq!(task.completed_at, Some(old_day));
+    }
+
+    #[test]
+    fn archive_not_done_is_ignored() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+        let mut task = Task::new(
+            "Open task".to_string(),
+            None,
+            Priority::Medium,
+            "Work".to_string(),
+            None,
+            Recurrence::None,
+        );
+        // Archiving a task that is not done is ignored: going back
+        // to to do clears the flag.
+        task.archived = true;
+        task.set_status(false, false, today);
+        assert!(!task.done);
+        assert!(!task.archived);
+        // The same on the way back: unticking an archived done task
+        // clears the flag along with the completion date.
+        task.set_status(true, false, today);
+        task.archived = true;
+        assert!(task.done);
+        assert!(task.archived);
+        task.toggle_done(today);
+        assert!(!task.done);
+        assert!(!task.archived);
+        assert_eq!(task.completed_at, None);
+    }
+
+    #[test]
+    fn next_occurrence_starts_not_archived() {
+        let today = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+        let mut task = Task::new(
+            "Water the plants".to_string(),
+            Some(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            Priority::Low,
+            "Personal".to_string(),
+            None,
+            Recurrence::Daily,
+        );
+        // The archived task's next occurrence is not filed away.
+        task.set_status(true, false, today);
+        task.archived = true;
+        let next = task.next_occurrence(today).unwrap();
+        assert!(!next.archived);
+        assert_eq!(next.status(), "todo");
+        // The archived task itself stays archived.
+        assert!(task.archived);
+    }
+
+    #[test]
+    fn template_round_trips() {
+        // A template saved with all fields keeps them through a round trip.
+        let json = r#"[{"name": "Weekly review", "title": "Weekly review", "description": "Look back at the week", "priority": "Medium", "category": "Work", "tags": ["review"], "estimate_minutes": 30, "subtasks": ["Wins", "Blockers"], "recurrence": "None", "due_offset_days": 7}]"#;
+        let templates: Vec<Template> = serde_json::from_str(json).unwrap();
+        assert_eq!(templates.len(), 1);
+        let t = &templates[0];
+        assert_eq!(t.name, "Weekly review");
+        assert_eq!(t.title, "Weekly review");
+        assert_eq!(t.description, "Look back at the week");
+        assert_eq!(t.priority, Priority::Medium);
+        assert_eq!(t.category, "Work");
+        assert_eq!(t.tags, vec!["review"]);
+        assert_eq!(t.estimate_minutes, Some(30));
+        assert_eq!(t.subtasks, vec!["Wins", "Blockers"]);
+        assert_eq!(t.recurrence, Recurrence::None);
+        assert_eq!(t.due_offset_days, Some(7));
+        let back: Vec<Template> =
+            serde_json::from_str(&serde_json::to_string(&templates).unwrap()).unwrap();
+        assert_eq!(back[0].name, "Weekly review");
+        assert_eq!(back[0].subtasks, vec!["Wins", "Blockers"]);
+        assert_eq!(back[0].due_offset_days, Some(7));
+
+        // A partial template loads with defaults for the missing fields.
+        let templates: Vec<Template> = serde_json::from_str(r#"[{"name": "Bare"}]"#).unwrap();
+        assert_eq!(templates[0].title, "");
+        assert_eq!(templates[0].priority, Priority::Medium);
+        assert!(templates[0].tags.is_empty());
+        assert_eq!(templates[0].estimate_minutes, None);
+        assert_eq!(templates[0].due_offset_days, None);
+    }
+
+    #[test]
+    fn template_to_task() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let template = Template {
+            name: "Weekly review".to_string(),
+            title: "Weekly review".to_string(),
+            description: "Look back".to_string(),
+            priority: Priority::High,
+            category: "Work".to_string(),
+            tags: vec!["review".to_string(), " #URGENT ".to_string()],
+            estimate_minutes: Some(30),
+            subtasks: vec!["Wins".to_string(), "Blockers".to_string()],
+            recurrence: Recurrence::Weekly,
+            due_offset_days: Some(7),
+        };
+        let task = template.to_task(today);
+        assert_eq!(task.title, "Weekly review");
+        assert_eq!(task.description, "Look back");
+        assert_eq!(task.priority, Priority::High);
+        assert_eq!(task.category, "Work");
+        // Tags are cleaned up on the way in.
+        assert_eq!(task.tags, vec!["review", "urgent"]);
+        assert_eq!(task.estimate_minutes, Some(30));
+        // Sub-tasks carry over as titles, all not done.
+        assert_eq!(task.subtasks.len(), 2);
+        assert_eq!(task.subtasks[0].title, "Wins");
+        assert!(!task.subtasks[0].done);
+        assert_eq!(task.subtasks[1].title, "Blockers");
+        assert!(!task.subtasks[1].done);
+        assert_eq!(task.recurrence, Recurrence::Weekly);
+        // Due today + 7 days.
+        assert_eq!(
+            task.due,
+            Some(NaiveDate::from_ymd_opt(2026, 12, 8).unwrap())
+        );
+        // A fresh task: not done, not doing, no reminder, no stamp.
+        assert!(!task.done);
+        assert!(!task.doing);
+        assert_eq!(task.reminder, None);
+        assert_eq!(task.completed_at, None);
+        assert!(task.attachments.is_empty());
+    }
+
+    #[test]
+    fn template_to_task_no_offset() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let template = Template {
+            name: "Quick note".to_string(),
+            title: "Quick note".to_string(),
+            ..Template::default()
+        };
+        let task = template.to_task(today);
+        assert_eq!(task.due, None);
+        // An empty category becomes "Other", like a new task.
+        assert_eq!(task.category, "Other");
+        assert_eq!(task.priority, Priority::Medium);
+        assert!(task.subtasks.is_empty());
+    }
+
+    #[test]
+    fn template_from_task() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let mut task = Task::new(
+            "Prepare the deck".to_string(),
+            Some(NaiveDate::from_ymd_opt(2026, 12, 4).unwrap()),
+            Priority::High,
+            "Work".to_string(),
+            None,
+            Recurrence::None,
+        );
+        task.description = "Slides".to_string();
+        task.estimate_minutes = Some(45);
+        task.tags = vec!["SEMS".to_string()];
+        task.subtasks.push(SubTask::new("Outline".to_string()));
+        task.subtasks.push(SubTask::new("Rehearse".to_string()));
+        task.subtasks[0].done = true; // done-ness does not carry over
+
+        let template = Template::from_task(task.title.clone(), &task, today);
+        assert_eq!(template.name, "Prepare the deck");
+        assert_eq!(template.title, "Prepare the deck");
+        assert_eq!(template.description, "Slides");
+        assert_eq!(template.estimate_minutes, Some(45));
+        assert_eq!(template.tags, vec!["sems"]); // cleaned up
+                                                 // Sub-tasks become titles only.
+        assert_eq!(template.subtasks, vec!["Outline", "Rehearse"]);
+        // Due in 3 days from today.
+        assert_eq!(template.due_offset_days, Some(3));
+
+        // A task with no due date makes a template with no offset.
+        let task = Task::new(
+            "No due".to_string(),
+            None,
+            Priority::Low,
+            "Personal".to_string(),
+            None,
+            Recurrence::None,
+        );
+        let template = Template::from_task(task.title.clone(), &task, today);
+        assert_eq!(template.due_offset_days, None);
+
+        // A task due in the past counts as due today.
+        let task = Task::new(
+            "Overdue".to_string(),
+            Some(NaiveDate::from_ymd_opt(2026, 11, 28).unwrap()),
+            Priority::Low,
+            "Personal".to_string(),
+            None,
+            Recurrence::None,
+        );
+        let template = Template::from_task(task.title.clone(), &task, today);
+        assert_eq!(template.due_offset_days, Some(0));
+    }
+
+    #[test]
+    fn template_upsert_replaces_by_name() {
+        let mut list: Vec<Template> = Vec::new();
+        let a = Template {
+            name: "A".to_string(),
+            title: "First".to_string(),
+            ..Template::default()
+        };
+        upsert_template(&mut list, a);
+        assert_eq!(list.len(), 1);
+        let b = Template {
+            name: "B".to_string(),
+            title: "Second".to_string(),
+            ..Template::default()
+        };
+        upsert_template(&mut list, b);
+        assert_eq!(list.len(), 2);
+        // Same name overwrites in place — no duplicate, order kept.
+        let a2 = Template {
+            name: "A".to_string(),
+            title: "First, revised".to_string(),
+            ..Template::default()
+        };
+        upsert_template(&mut list, a2);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].title, "First, revised");
+        assert_eq!(list[1].name, "B");
+    }
+
+    #[test]
+    fn template_validate() {
+        let ok = Template {
+            name: "Weekly review".to_string(),
+            estimate_minutes: Some(30),
+            ..Template::default()
+        };
+        assert!(ok.validate().is_ok());
+        // A template with no name is rejected.
+        let no_name = Template {
+            name: "   ".to_string(),
+            ..Template::default()
+        };
+        assert!(no_name.validate().is_err());
+        // A bad estimate is rejected.
+        let bad_est = Template {
+            name: "Bad".to_string(),
+            estimate_minutes: Some(0),
+            ..Template::default()
+        };
+        assert!(bad_est.validate().is_err());
+        let bad_est = Template {
+            name: "Bad".to_string(),
+            estimate_minutes: Some(1441),
+            ..Template::default()
+        };
+        assert!(bad_est.validate().is_err());
+        // No estimate is fine.
+        let no_est = Template {
+            name: "No estimate".to_string(),
+            ..Template::default()
+        };
+        assert!(no_est.validate().is_ok());
     }
 
     #[test]

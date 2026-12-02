@@ -11,17 +11,20 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use task::{
-    export_tasks as export_tasks_to_file, load_settings, load_tasks, normalize_tags,
-    parse_due_date, parse_reminder, save_settings as save_settings_to_disk, save_tasks,
-    store_attachment, Priority, Recurrence, Settings, Task,
+    export_tasks as export_tasks_to_file, load_settings, load_tasks, load_templates,
+    normalize_tags, parse_due_date, parse_reminder, save_settings as save_settings_to_disk,
+    save_tasks, save_templates as save_templates_to_disk, store_attachment, Priority, Recurrence,
+    Settings, Task, Template,
 };
 use tauri::State;
 
-// The tasks and settings, held behind a lock. The web page never
-// touches the files directly — it goes through the commands below.
+// The tasks, settings and templates, held behind a lock. The web
+// page never touches the files directly — it goes through the
+// commands below.
 struct AppState {
     tasks: Vec<Task>,
     settings: Settings,
+    templates: Vec<Template>,
 }
 
 type SharedState = Arc<Mutex<AppState>>;
@@ -31,11 +34,16 @@ impl AppState {
         Self {
             tasks: load_tasks(),
             settings: load_settings(),
+            templates: load_templates(),
         }
     }
 
     fn save_tasks(&self) {
         save_tasks(&self.tasks);
+    }
+
+    fn save_templates(&self) {
+        save_templates_to_disk(&self.templates);
     }
 }
 
@@ -166,13 +174,12 @@ fn update_task(
         .map_err(|_| "Estimate must be between 1 and 1440 minutes.".to_string())?;
     // Edited tags get the same clean-up as new ones.
     task.tags = normalize_tags(&task.tags);
-    // Keep the completion date honest: a done task with no date was
-    // finished today; a task that is not done has no completion date.
-    if task.done && task.completed_at.is_none() {
-        task.completed_at = Some(task::today());
-    } else if !task.done {
-        task.completed_at = None;
-    }
+    // The status rules live on Task (one place): a done task is
+    // never doing and keeps (or gains) its completion date; a task
+    // that is not done has no completion date. The same call also
+    // enforces the archive rule — only a done task can be archived,
+    // so a task that arrives not done has its flag cleared there.
+    task.set_status(task.done, task.doing, task::today());
     state.tasks[index] = task;
     state.save_tasks();
     Ok(state.tasks.clone())
@@ -211,7 +218,9 @@ fn toggle_task(state: State<'_, SharedState>, index: usize) -> Result<Vec<Task>,
 #[tauri::command]
 fn clear_completed(state: State<'_, SharedState>) -> Vec<Task> {
     let mut state = state.lock().unwrap();
-    state.tasks.retain(|t| !t.done);
+    // Archived tasks are filed away on purpose — clearing the
+    // completed list must not wipe the archive with it.
+    state.tasks.retain(|t| !t.done || t.archived);
     state.save_tasks();
     state.tasks.clone()
 }
@@ -381,6 +390,57 @@ fn export_tasks(state: State<'_, SharedState>) -> Result<String, String> {
         .ok_or_else(|| "Could not write the export file.".to_string())
 }
 
+// Templates: reusable task shapes, stored in templates.json next to
+// tasks.json. The name is the template's key.
+#[tauri::command]
+fn get_templates(state: State<'_, SharedState>) -> Vec<Template> {
+    state.lock().unwrap().templates.clone()
+}
+
+#[tauri::command]
+fn save_template(
+    state: State<'_, SharedState>,
+    template: Template,
+) -> Result<Vec<Template>, String> {
+    let mut template = template;
+    // A template needs a name, and the estimate must be valid.
+    template.validate()?;
+    template.name = template.name.trim().to_string();
+    // Tags get the same clean-up as on a task.
+    template.tags = normalize_tags(&template.tags);
+    let mut state = state.lock().unwrap();
+    // Same name overwrites the template that is there; a new name
+    // appends it.
+    task::upsert_template(&mut state.templates, template);
+    state.save_templates();
+    Ok(state.templates.clone())
+}
+
+#[tauri::command]
+fn delete_template(state: State<'_, SharedState>, name: String) -> Vec<Template> {
+    let mut state = state.lock().unwrap();
+    state.templates.retain(|t| t.name != name);
+    state.save_templates();
+    state.templates.clone()
+}
+
+// Create a task from a template: the new task appears in the list,
+// due today plus the template's offset. Returns the task list, like
+// add_task does.
+#[tauri::command]
+fn use_template(state: State<'_, SharedState>, name: String) -> Result<Vec<Task>, String> {
+    let mut state = state.lock().unwrap();
+    let template = state
+        .templates
+        .iter()
+        .find(|t| t.name == name)
+        .ok_or_else(|| "That template is no longer there.".to_string())?;
+    let task = template.to_task(task::today());
+    state.tasks.push(task);
+    state.save_tasks();
+    Ok(state.tasks.clone())
+}
+
 // Reminders only fire while the app is open: a thread checks every 30
 // seconds for tasks whose reminder time has come and shows a desktop
 // notification for each, once.
@@ -438,7 +498,11 @@ fn main() {
             open_attachment,
             attachment_thumbnail,
             save_settings,
-            export_tasks
+            export_tasks,
+            get_templates,
+            save_template,
+            delete_template,
+            use_template
         ])
         .run(tauri::generate_context!())
         .expect("error while running the To Do app");

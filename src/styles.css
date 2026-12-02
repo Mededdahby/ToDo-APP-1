@@ -181,6 +181,7 @@ code {
   border-radius: var(--radius); box-shadow: var(--shadow);
   padding: 14px 16px; margin-top: 24px;
   display: flex; flex-direction: column; gap: 12px;
+  position: relative; /* the Templates menu is anchored to this card */
 }
 .addbar { display: flex; align-items: center; gap: 12px; }
 .addbar .plus {
@@ -293,6 +294,71 @@ textarea.field-input { resize: vertical; min-height: 52px; line-height: 1.45; }
 .empty-note { color: var(--faint); font-size: 13.5px; padding: 2px 2px 0; margin: 30px 0 0; }
 .view-foot { margin-top: 18px; display: flex; justify-content: flex-end; }
 
+/* ---------- Kanban board ---------- */
+.board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 22px; }
+.board-col {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px; min-width: 0;
+  display: flex; flex-direction: column;
+}
+.board-col-head { display: flex; align-items: baseline; gap: 8px; padding: 2px 4px 10px; }
+.board-col-head h2 { font-size: 14.5px; font-weight: 800; margin: 0; }
+.board-col-head .n {
+  font-size: 12.5px; font-weight: 700; color: var(--muted);
+  background: var(--paper); border: 1px solid var(--border);
+  border-radius: 999px; padding: 1px 8px; font-variant-numeric: tabular-nums;
+}
+.board-cards { flex: 1; min-height: 60px; border-radius: 10px; }
+.board-cards.drop-target { outline: 2px dashed var(--accent); outline-offset: 4px; }
+.board-empty { color: var(--faint); font-size: 13px; margin: 0; padding: 6px 4px; }
+/* Board cards are narrow, so the card wraps: grip + checkbox +
+   actions on the first row, the task itself full-width below.
+   Without this the actions eat the card and the title wraps one
+   word per line. */
+.board .task-card { flex-wrap: wrap; padding-left: 14px; }
+.board .task-body { order: 1; flex: 1 1 100%; }
+.board .task-actions { margin-left: auto; }
+
+/* ---------- Calendar ---------- */
+.cal-nav { display: flex; align-items: center; gap: 10px; margin-top: 22px; }
+.cal-nav-btn {
+  border: 1px solid var(--border); background: var(--card); color: var(--ink);
+  border-radius: 999px; padding: 6px 13px; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.cal-nav-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+.cal-title { font-size: 16px; font-weight: 800; margin: 0; min-width: 170px; text-align: center; }
+.cal-today-btn { margin-left: auto; }
+.cal-weekdays, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.cal-weekdays { margin-top: 16px; }
+.cal-weekday { font-size: 12px; font-weight: 700; color: var(--muted); text-align: center; padding: 4px 0; }
+.cal-grid { margin-top: 2px; }
+.cal-cell {
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  min-height: 86px; padding: 6px 7px; cursor: pointer; overflow: hidden;
+}
+.cal-cell:hover { border-color: var(--accent); }
+.cal-cell.other { background: transparent; border-color: transparent; }
+.cal-cell.other .cal-num { color: var(--faint); }
+.cal-cell.today { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.cal-cell.selected { background: var(--accent-soft); border-color: var(--accent); }
+.cal-cell.selected .cal-num {
+  background: var(--accent); color: #fff; border-radius: 50%;
+  width: 22px; height: 22px; line-height: 22px; text-align: center;
+}
+.cal-num { display: block; font-size: 13px; font-weight: 700; margin-bottom: 3px; }
+.cal-entry {
+  display: flex; align-items: center; gap: 5px; font-size: 12px; line-height: 1.4;
+  white-space: nowrap; overflow: hidden; color: var(--ink);
+}
+.cal-entry-title { overflow: hidden; text-overflow: ellipsis; }
+.cal-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.cal-entry.done { text-decoration: line-through; color: var(--muted); }
+.cal-entry.overdue { color: var(--high); font-weight: 600; }
+.cal-more { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.cal-day { margin-top: 28px; }
+.cal-add { display: flex; gap: 8px; margin-top: 14px; }
+.cal-add .field-input { flex: 1; }
+
 /* ---------- Task list (All view) ---------- */
 .task-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 
@@ -334,6 +400,8 @@ textarea.field-input { resize: vertical; min-height: 52px; line-height: 1.45; }
 .task-card.done .task-title { text-decoration: line-through; color: var(--muted); }
 
 .task-desc { margin: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+/* Archive view: when the task was finished, under its title. */
+.done-line { margin: 2px 0 0; color: var(--faint); font-size: 12.5px; font-weight: 600; }
 .task-desc .more-link {
   border: 0; background: transparent; cursor: pointer; color: var(--accent);
   font-weight: 600; font-size: 13px; padding: 0 0 0 4px;
@@ -385,6 +453,15 @@ textarea.field-input { resize: vertical; min-height: 52px; line-height: 1.45; }
 .subtask-line.done span { text-decoration: line-through; }
 
 .task-actions { flex: none; display: flex; gap: 2px; padding-top: 1px; }
+/* Start / Stop: marks a task doing (or back to to do). The "on" state
+   (accent fill) is the Doing indicator on the card. */
+.status-btn {
+  border: 1px solid var(--border); background: var(--card); border-radius: 999px;
+  padding: 5px 11px; font-size: 12.5px; font-weight: 700; color: var(--accent-ink);
+  cursor: pointer; white-space: nowrap; align-self: center;
+}
+.status-btn:hover { border-color: var(--accent); }
+.status-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .icon-btn {
   border: 0; background: transparent; cursor: pointer; color: var(--muted);
   padding: 6px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
@@ -509,6 +586,8 @@ dialog::backdrop { background: rgba(23, 26, 33, 0.45); }
   .main { padding: 22px 22px 32px; }
   .head-title { font-size: 27px; }
   .day-progress .bar { width: 150px; }
+  /* Three board columns are too narrow here — stack them. */
+  .board { grid-template-columns: 1fr; }
 }
 @media (max-width: 700px) {
   .sidebar { width: 200px; }
@@ -518,3 +597,39 @@ dialog::backdrop { background: rgba(23, 26, 33, 0.45); }
   .addbar .hint { display: none; }
   .day-progress .bar { width: 120px; }
 }
+@media (max-width: 640px) {
+  /* Seven calendar columns are too narrow here for the entries —
+     show just the day number, with a dot on days that have tasks. */
+  .cal-cell { min-height: 52px; padding: 5px 4px; }
+  .cal-entry, .cal-more { display: none; }
+  .cal-cell.has-tasks .cal-num::after {
+    content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent); margin-left: 4px; vertical-align: middle;
+  }
+}
+
+/* ---------- Templates ---------- */
+.template-menu {
+  position: absolute; top: 52px; right: 16px; z-index: 50;
+  min-width: 280px; max-width: 360px; max-height: 320px; overflow-y: auto;
+  background: var(--card); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); box-shadow: var(--shadow); padding: 6px;
+}
+.template-menu-item {
+  display: flex; flex-direction: column; gap: 2px; width: 100%;
+  border: 0; background: transparent; cursor: pointer; text-align: left;
+  padding: 8px 10px; border-radius: var(--radius-sm); color: var(--ink);
+}
+.template-menu-item:hover { background: var(--accent-soft); }
+.template-menu-name { font-weight: 700; font-size: 14px; }
+.template-menu-hint { font-size: 12.5px; color: var(--muted); }
+.template-menu-empty { margin: 0; padding: 10px; font-size: 13.5px; color: var(--muted); }
+.template-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.template-row {
+  display: flex; align-items: center; gap: 10px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+.template-row-text { flex: 1; min-width: 0; }
+.template-row-name { font-weight: 700; font-size: 14px; }
+.template-row-summary { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
