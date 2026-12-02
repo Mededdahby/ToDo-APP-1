@@ -28,6 +28,7 @@
       <button class="side-item" data-view="board" type="button"><span class="ico">▤</span><span class="lbl">Board</span><span class="count" id="side-count-board">0</span></button>
       <button class="side-item" data-view="archive" type="button"><span class="ico">▣</span><span class="lbl">Archive</span><span class="count" id="side-count-archive">0</span></button>
       <button class="side-item" data-view="calendar" type="button"><span class="ico">▧</span><span class="lbl">Calendar</span></button>
+      <button class="side-item" data-view="stats" type="button"><span class="ico">◔</span><span class="lbl">Statistics</span></button>
     </nav>
 
     <div class="side-label">Lists</div>
@@ -222,6 +223,7 @@
         <div id="archive-list"></div>
       </div>
       <div id="view-calendar" class="task-view" hidden></div>
+      <div id="view-stats" class="task-view stats-view" hidden></div>
     </div>
 
     <!-- ============ Settings page ============ -->
@@ -847,6 +849,175 @@ async function recordFocusSession() {
   try { await invoke("save_settings", { settings }); } catch (_) { /* stats only — never block the timer */ }
 }
 
+// ---------- Statistics view ----------
+// Calendar-day arithmetic on "YYYY-MM-DD" strings. UTC keeps DST out
+// of it: these are days on a calendar, not instants.
+function dayNumber(dateStr) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+}
+// The longest run of consecutive days with at least one completion,
+// anywhere in the history the app still has. Archived tasks count;
+// a deleted task takes its day with it. Takes the counts map so it
+// is computed once per render, not once per caller.
+function computeBestStreak(counts) {
+  const days = Object.keys(counts).filter((ds) => counts[ds] > 0).sort();
+  let best = 0, run = 0, previous = null;
+  for (const ds of days) {
+    run = previous !== null && dayNumber(ds) - dayNumber(previous) === 1 ? run + 1 : 1;
+    if (run > best) best = run;
+    previous = ds;
+  }
+  return best;
+}
+// The last `n` days, oldest first: { date, count }.
+function statsDays(n, counts) {
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const date = dateOffset(-i);
+    out.push({ date, count: counts[date] || 0 });
+  }
+  return out;
+}
+function statKpi(label, value, note) {
+  return `<div class="stat-kpi">
+    <div class="stat-label">${esc(label)}</div>
+    <div class="stat-value">${esc(String(value))}</div>
+    <div class="stat-note">${esc(note)}</div>
+  </div>`;
+}
+function renderStatsView() {
+  const box = $("view-stats");
+  const counts = completionCounts();
+  const today = todayStr();
+  const days30 = statsDays(30, counts);
+  const sum = (list) => list.reduce((n, d) => n + d.count, 0);
+  // days30 is oldest first, so the last 7 entries are this week and
+  // the 7 before them are the previous week.
+  const doneWeek = sum(days30.slice(23));
+  const donePrev = sum(days30.slice(16, 23));
+  const done30 = sum(days30);
+  const doneToday = counts[today] || 0;
+  const activeDays = days30.filter((d) => d.count > 0).length;
+  const streak = computeStreak(counts);
+  const best = computeBestStreak(counts);
+  const totalDone = tasks.filter((t) => t.done).length;
+  const total = tasks.length;
+  const open = tasks.filter((t) => !t.done).length;
+  const archived = tasks.filter((t) => t.archived).length;
+  const rate = total ? Math.round((totalDone / total) * 100) : 0;
+  const dueToday = todayScope();
+  const dueDone = dueToday.filter(({ task }) => task.done).length;
+
+  const delta = doneWeek - donePrev;
+  const deltaNote = delta === 0
+    ? "Same as the previous 7 days"
+    : `${delta > 0 ? "+" : ""}${delta} vs the previous 7 days`;
+
+  // Heatmap: 30 days, Monday-first, one column per week.
+  const start = days30[0].date;
+  const startWeekday = new Date(start + "T12:00:00").getDay(); // 0 = Sunday
+  const lead = (startWeekday + 6) % 7; // empty cells before the first day
+  let heatCells = "";
+  for (let i = 0; i < lead; i++) {
+    heatCells += '<div class="heat-cell heat-empty" aria-hidden="true"></div>';
+  }
+  for (const d of days30) {
+    const level = d.count === 0 ? 0 : d.count === 1 ? 1 : d.count <= 3 ? 2 : d.count <= 5 ? 3 : 4;
+    const label = d.count === 0
+      ? `Nothing done on ${fmtDay(d.date)}`
+      : `${d.count} task${d.count === 1 ? "" : "s"} done on ${fmtDay(d.date)}`;
+    heatCells += `<div class="heat-cell l${level}${d.date === today ? " today" : ""}" title="${esc(label)}" aria-label="${esc(label)}"></div>`;
+  }
+  const heatLabel = `${done30} tasks finished on ${activeDays} active days in the last 30 days`;
+
+  // One row per list: how much of it is done.
+  const byList = {};
+  for (const t of tasks) {
+    const name = (t.category || "Other").trim() || "Other";
+    if (!byList[name]) byList[name] = { total: 0, done: 0 };
+    byList[name].total++;
+    if (t.done) byList[name].done++;
+  }
+  const lists = Object.entries(byList)
+    .sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0]));
+  const listRows = lists.slice(0, 5).map(([name, st]) => {
+    const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
+    return `<div class="stats-list-row">
+      <span class="name"><i class="dot" style="background:${catColor(name)}"></i>${esc(name)}</span>
+      <span class="num">${st.done}/${st.total}</span>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+    </div>`;
+  }).join("");
+  const moreLists = lists.length > 5 ? `<p class="stats-sub">+${lists.length - 5} more list${lists.length - 5 === 1 ? "" : "s"}</p>` : "";
+
+  const topPace = Math.max(1, doneWeek, donePrev);
+  const weekBar = (label, value, cls) => `<div class="stats-bar-row${cls ? " " + cls : ""}">
+    <span>${esc(label)}</span>
+    <div class="bar"><i style="width:${Math.round((value / topPace) * 100)}%"></i></div>
+    <b>${value}</b>
+  </div>`;
+
+  box.innerHTML = `
+    <div class="stats-kpis">
+      ${statKpi("Done today", doneToday, dueToday.length ? `${dueDone} of ${dueToday.length} due today done` : "Nothing due today")}
+      ${statKpi("Last 7 days", doneWeek, deltaNote)}
+      ${statKpi("Current streak", streak, streak ? "day" + (streak === 1 ? "" : "s") + " in a row" : "finish one task to start")}
+      ${statKpi("Best streak", best, best ? "personal best" : "no history yet")}
+    </div>
+
+    <div class="stats-panels">
+      <section class="settings-card stats-activity">
+        <div class="stats-card-head">
+          <h2>Activity</h2>
+          <span class="stats-range">${esc(fmtDay(start))} – ${esc(fmtDay(today))}</span>
+        </div>
+        <p class="stats-sub">${done30 === 0
+          ? "No completions in the last 30 days yet."
+          : `${done30} task${done30 === 1 ? "" : "s"} finished on ${activeDays} active day${activeDays === 1 ? "" : "s"}.`}</p>
+        <div class="heatmap-wrap">
+          <div class="heatmap-days" aria-hidden="true">
+            <span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span>
+          </div>
+          <div class="heatmap" role="img" aria-label="${esc(heatLabel)}">${heatCells}</div>
+        </div>
+        <div class="heatmap-legend" aria-hidden="true">
+          <span>Less</span>
+          <span class="heat-cell l0"></span><span class="heat-cell l1"></span><span class="heat-cell l2"></span><span class="heat-cell l3"></span><span class="heat-cell l4"></span>
+          <span>More</span>
+        </div>
+      </section>
+
+      <section class="settings-card stats-completion">
+        <h2>Completion</h2>
+        <div class="completion-ring" style="--pct:${rate}" role="img" aria-label="${rate}% of tasks done">
+          <div class="completion-hole"><b>${rate}%</b><span>done</span></div>
+        </div>
+        <p class="stats-sub">${totalDone} of ${total} task${total === 1 ? "" : "s"} done</p>
+        <p class="stats-sub">${open} open · ${archived} archived</p>
+      </section>
+    </div>
+
+    <div class="stats-bottom">
+      <section class="settings-card">
+        <h2>Momentum</h2>
+        <div class="stats-bars">
+          ${weekBar("Last 7 days", doneWeek)}
+          ${weekBar("Previous 7", donePrev, "prev")}
+        </div>
+        <p class="stats-sub">${deltaNote}.</p>
+      </section>
+
+      <section class="settings-card">
+        <h2>By list</h2>
+        ${listRows ? `<div class="stats-list">${listRows}</div>${moreLists}` : '<p class="stats-sub">No lists yet.</p>'}
+      </section>
+    </div>
+
+    <p class="stats-foot">Counts include archived tasks. Deleting a task also removes its history.</p>
+  `;
+}
+
 // ---------- Theme ----------
 // The system theme is a nice-to-have: never let it break the whole
 // page if the webview does not offer matchMedia.
@@ -951,9 +1122,10 @@ function render() {
   renderStats();
   renderHeader();
   renderTemplateMenu();
-  // Tag filter bar: shown when a tag filter is active, in every view.
+  // Tag filter bar: shown when a tag filter is active, in every view
+  // except Statistics (its numbers come from all tasks, not the tag).
   const tagBar = $("tag-filter-bar");
-  if (tagFilter) {
+  if (tagFilter && view !== "stats") {
     tagBar.hidden = false;
     $("tag-filter-label").textContent = "#" + tagFilter;
   } else {
@@ -1100,6 +1272,13 @@ function renderHeader() {
       ? `Nothing due in ${calMonthLabel(calYear, calMonth)}.`
       : `${n} task${n === 1 ? "" : "s"} due in ${calMonthLabel(calYear, calMonth)}.`;
     prog.hidden = true;
+  } else if (view === "stats") {
+    head.textContent = "Statistics";
+    const allDone = tasks.filter((t) => t.done).length;
+    sub.textContent = allDone === 0
+      ? "Finish a task and the numbers start here."
+      : `${allDone} task${allDone === 1 ? "" : "s"} finished so far, archive included.`;
+    prog.hidden = true;
   }
   // Day load: only on the Today view, and only when at least one
   // task today carries an estimate. It is re-rendered with every
@@ -1123,6 +1302,7 @@ function renderActiveView() {
   $("view-board").hidden = view !== "board";
   $("view-archive").hidden = view !== "archive";
   $("view-calendar").hidden = view !== "calendar";
+  $("view-stats").hidden = view !== "stats";
   $("view-tasks-shell").hidden = view === "settings";
   $("view-settings").hidden = view !== "settings";
   // The add card only belongs on the list views — adding a task from
@@ -1137,6 +1317,7 @@ function renderActiveView() {
   else if (view === "board") renderBoard();
   else if (view === "archive") renderArchive();
   else if (view === "calendar") renderCalendar();
+  else if (view === "stats") renderStatsView();
   else if (view === "settings") renderSettings();
 }
 
@@ -3392,9 +3573,12 @@ async function mockInvoke(cmd, args) {
       m.tasks.splice(args.to, 0, t);
       return ok(m.tasks);
     }
-    case "add_subtask":
-      m.tasks[args.index].subtasks.push({ title: args.title, done: false });
+    case "add_subtask": {
+      const t = m.tasks[args.index];
+      if (!t.subtasks) t.subtasks = [];
+      t.subtasks.push({ title: args.title, done: false });
       return ok(m.tasks);
+    }
     case "toggle_subtask": {
       const s = m.tasks[args.index].subtasks[args.subIndex];
       s.done = !s.done;
@@ -3543,7 +3727,7 @@ function init() {
     }
     if (e.key === "n") {
       e.preventDefault();
-      if (view === "settings") setView("today");
+      if (view === "settings" || view === "stats") setView("today");
       if (focusIndex !== null) closeFocus();
       $("new-title").focus();
     }
