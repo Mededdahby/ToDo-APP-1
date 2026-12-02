@@ -1,0 +1,55 @@
+# Build To Do for Linux, Windows and macOS and attach the installers to a
+# GitHub Release. Triggered by pushing a version tag, e.g.:
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# What each runner produces (see src-tauri/tauri.conf.json `bundle.targets`):
+#   Linux   -> .AppImage + .deb
+#   Windows -> .msi + NSIS .exe
+#   macOS   -> .dmg (unsigned: macOS shows a Gatekeeper warning on first
+#              open; right-click -> Open works. Signing needs an Apple
+#              Developer ID certificate, which is a later step.)
+#
+# The app icons are NOT committed to the repo (they are generated from
+# packaging/todo-app.svg), so the workflow generates them before building.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macos-latest, ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version 2
+
+      - name: Generate app icons
+        run: cargo tauri icon packaging/todo-app.svg
+
+      - name: Build and publish release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: src-tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: "To Do ${{ github.ref_name }}"
+          releaseDraft: false
+          prerelease: false
