@@ -1692,8 +1692,14 @@ function taskCard(task, index, opts) {
       ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>'
       : "";
     check.addEventListener("click", async () => {
+      // One click = one toggle. While a toggle is in flight the
+      // button is dead, so rapid clicks cannot race and toggle the
+      // task back and forth (or count the same task twice).
+      if (check.disabled) return;
+      check.disabled = true;
       try { tasks = await invoke("toggle_task", { index }); render(); }
       catch (e) { alert(String(e)); }
+      finally { check.disabled = false; }
     });
     card.appendChild(check);
   }
@@ -1800,8 +1806,13 @@ function taskCard(task, index, opts) {
     box.type = "checkbox";
     box.checked = sub.done;
     box.addEventListener("change", async () => {
-      try { tasks = await invoke("toggle_subtask", { index, sub_index: si }); render(); }
-      catch (e) { alert(String(e)); }
+      // Same rule as the done checkbox: one click = one toggle, and
+      // the box is dead while the toggle is in flight.
+      if (box.disabled) return;
+      box.disabled = true;
+      try { tasks = await invoke("toggle_subtask", { index, subIndex: si }); render(); }
+      catch (e) { box.checked = !box.checked; alert(String(e)); }
+      finally { box.disabled = false; }
     });
     line.appendChild(box);
     const span = document.createElement("span");
@@ -1870,11 +1881,11 @@ function taskCard(task, index, opts) {
       actions.appendChild(archBtn);
     }
     const focusBtn = document.createElement("button");
-    focusBtn.className = "icon-btn";
+    focusBtn.className = "status-btn focus-action";
     focusBtn.type = "button";
     focusBtn.title = "Focus on this task";
     focusBtn.setAttribute("aria-label", "Focus on this task");
-    focusBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+    focusBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Focus';
     focusBtn.addEventListener("click", () => openFocus(index));
     actions.appendChild(focusBtn);
     const editBtn = document.createElement("button");
@@ -1957,7 +1968,7 @@ async function loadThumbnails(list) {
     for (const att of task.attachments || []) {
       if (isImageName(att.original_name) && !thumbnails[att.stored_name]) {
         try {
-          const data = await invoke("attachment_thumbnail", { stored_name: att.stored_name });
+          const data = await invoke("attachment_thumbnail", { storedName: att.stored_name });
           thumbnails[att.stored_name] = data;
           const img = document.querySelector(`img[data-stored="${CSS.escape(att.stored_name)}"]`);
           if (img) img.src = data;
@@ -1968,7 +1979,7 @@ async function loadThumbnails(list) {
 }
 
 async function openAttachment(storedName) {
-  try { await invoke("open_attachment", { stored_name: storedName }); }
+  try { await invoke("open_attachment", { storedName }); }
   catch (e) { alert(String(e)); }
 }
 
@@ -2156,7 +2167,7 @@ function renderFocus() {
       b.textContent = sub.done ? "✓" : "";
       b.setAttribute("aria-label", sub.done ? "Mark step as not done" : "Mark step as done");
       b.addEventListener("click", async () => {
-        try { tasks = await invoke("toggle_subtask", { index: focusIndex, sub_index: si }); render(); }
+        try { tasks = await invoke("toggle_subtask", { index: focusIndex, subIndex: si }); render(); }
         catch (e) { alert(String(e)); }
       });
       li.appendChild(b);
@@ -3142,12 +3153,12 @@ async function mockInvoke(cmd, args) {
       m.tasks[args.index].subtasks.push({ title: args.title, done: false });
       return ok(m.tasks);
     case "toggle_subtask": {
-      const s = m.tasks[args.index].subtasks[args.sub_index];
+      const s = m.tasks[args.index].subtasks[args.subIndex];
       s.done = !s.done;
       return ok(m.tasks);
     }
     case "delete_subtask":
-      m.tasks[args.index].subtasks.splice(args.sub_index, 1);
+      m.tasks[args.index].subtasks.splice(args.subIndex, 1);
       return ok(m.tasks);
     case "pick_file":
       return ok("/home/youss/Pictures/note.png");
@@ -3158,7 +3169,7 @@ async function mockInvoke(cmd, args) {
       });
       return ok(m.tasks);
     case "remove_attachment":
-      m.tasks[args.index].attachments.splice(args.att_index, 1);
+      m.tasks[args.index].attachments.splice(args.attIndex, 1);
       return ok(m.tasks);
     case "open_attachment":
       return ok(null);

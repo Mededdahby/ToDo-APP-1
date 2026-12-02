@@ -457,6 +457,13 @@ textarea.field-input { resize: vertical; min-height: 52px; line-height: 1.45; }
 }
 .status-btn:hover { border-color: var(--accent); }
 .status-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+/* Focus is a headline feature, so its button is solid teal and
+   labelled — not a small icon hidden among the others. */
+.task-actions .focus-action {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.task-actions .focus-action:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .icon-btn {
   border: 0; background: transparent; cursor: pointer; color: var(--muted);
   padding: 6px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
